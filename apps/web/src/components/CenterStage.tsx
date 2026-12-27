@@ -3,6 +3,7 @@ import {
   AGENDA_TEMPLATES,
   CLASS_LABELS,
   FACILITY_LABELS,
+  INSPECTION_EVENTS,
   INTENT_TOKEN_LABELS,
   MEMORIAL_TEMPLATES,
   PROPOSAL_TEMPLATES,
@@ -10,6 +11,7 @@ import {
 import {
   FACILITIES,
   SOCIAL_CLASSES,
+  getEligibleInspectionEvents,
   getLocalPrice,
   previewDecision,
   type GameCommand,
@@ -490,7 +492,12 @@ export function CenterStage({ state, dispatch }: Props) {
           <div className="card">
             <div className="card-header">
               <span className="card-title">帝王日常起居</span>
-              <span className="pill">未用完 AP 旬末自动修养回血</span>
+              <div className="badge-row">
+                <span className="pill">
+                  事件库 {INSPECTION_EVENTS.length} 项 · 当月可遇 {getEligibleInspectionEvents(state).length} 项
+                </span>
+                <span className="pill">未用完 AP 旬末自动修养回血</span>
+              </div>
             </div>
             <div className="btn-group">
               <button onClick={() => dispatch({ type: 'EMPEROR_ACTIVITY', activity: 'study' })}>
@@ -511,9 +518,20 @@ export function CenterStage({ state, dispatch }: Props) {
                   dispatch({ type: 'EMPEROR_ACTIVITY', activity: 'suburb_inspection' })
                 }
               >
-                京郊体察（2 AP）
+                微服私访 / 京郊体察（2 AP）
               </button>
             </div>
+            {(() => {
+              const lastInspection = [...state.chronicle]
+                .reverse()
+                .find((c) => c.text.startsWith('【微服私访·'));
+              return lastInspection ? (
+                <div className="memorial-text" style={{ fontSize: 12 }}>
+                  <strong>最近一次出访：</strong>
+                  {lastInspection.text}
+                </div>
+              ) : null;
+            })()}
             {state.unlockedReformIds.length > 0 && (
               <div className="pill good">已解锁改革伏笔：{state.unlockedReformIds.join('、')}</div>
             )}

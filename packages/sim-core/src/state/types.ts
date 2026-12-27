@@ -155,6 +155,7 @@ export interface GameState {
   policies: ActivePolicy[];
   crises: CrisisState[];
   unlockedReformIds: string[];
+  triggeredInspectionEventIds?: string[];
   chronicle: ChronicleEntry[];
   gameOver: GameOverState | null;
 }

@@ -301,6 +301,7 @@ export function createInitialState(
       },
     ],
     unlockedReformIds: [],
+    triggeredInspectionEventIds: [],
     chronicle: [],
     gameOver: null,
   };

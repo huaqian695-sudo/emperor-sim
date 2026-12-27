@@ -81,7 +81,7 @@ emperor-sim/
 │   │   └── src/
 │   │       ├── scenarios/  # 剧本（承平继位等）
 │   │       ├── provinces/  # 行省禀赋上限与初始数据
-│   │       ├── templates/  # 奏折 / 议题 / 提案单 / 待办谓词封闭模板
+│   │       ├── templates/  # 奏折 / 议题 / 提案单 / 微服私访事件库（inspections.ts）/ 待办谓词封闭模板
 │   │       ├── crises/     # 危机链阶段定义
 │   │       └── fallbacks/  # 半文半白程序模板文案
 │   └── shared/             # 前后端共享 DTO、存档封包、AI 代理协议、错误码

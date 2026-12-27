@@ -47,3 +47,23 @@ export function forkRng(rngState: number, salt: number): number {
   const [, forked] = nextFloat(mixed);
   return forked || 1;
 }
+
+export function pickWeighted<T>(
+  rngState: number,
+  entries: readonly { item: T; weight: number }[]
+): [T, number] {
+  const valid = entries.filter((e) => e.weight > 0);
+  if (valid.length === 0) {
+    throw new Error('pickWeighted called with no positive-weight entries');
+  }
+  const total = valid.reduce((sum, e) => sum + e.weight, 0);
+  const [u, next] = nextFloat(rngState);
+  let cursor = u * total;
+  for (const entry of valid) {
+    cursor -= entry.weight;
+    if (cursor < 0) {
+      return [entry.item, next];
+    }
+  }
+  return [valid[valid.length - 1]!.item, next];
+}

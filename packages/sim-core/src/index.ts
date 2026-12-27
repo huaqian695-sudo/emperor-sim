@@ -10,6 +10,7 @@ export * from './politics/cabinet.js';
 export * from './politics/knowledge.js';
 export * from './politics/memorials.js';
 export * from './politics/court.js';
+export * from './politics/inspections.js';
 export * from './politics/narrative.js';
 export * from './crises/chain-famine.js';
 export * from './crises/chain-usurpation.js';

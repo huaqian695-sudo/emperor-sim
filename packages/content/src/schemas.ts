@@ -219,3 +219,78 @@ export const ProposalTemplateSchema = z.object({
 });
 
 export type ProposalTemplate = z.infer<typeof ProposalTemplateSchema>;
+
+export const InspectionEventCategorySchema = z.enum(['reward', 'penalty', 'mixed', 'unlock']);
+export type InspectionEventCategory = z.infer<typeof InspectionEventCategorySchema>;
+
+export const InspectionTalentSpecSchema = z.object({
+  name: z.string().min(1),
+  originProvinceId: z.string().min(1),
+  ageYears: z.number().int().min(18).max(75),
+  socialClass: SocialClassSchema,
+  admin: z.number().min(0).max(100),
+  military: z.number().min(0).max(100),
+  intrigue: z.number().min(0).max(100),
+  prestige: z.number().min(0).max(100),
+  loyalty: z.number().min(0).max(100),
+  integrity: z.number().min(0).max(100),
+  traitTags: z.array(z.string()),
+});
+export type InspectionTalentSpec = z.infer<typeof InspectionTalentSpecSchema>;
+
+export const InspectionEffectsSchema = z.object({
+  wisdomDelta: z.number().optional(),
+  martialDelta: z.number().optional(),
+  healthDelta: z.number().optional(),
+  treasuryDelta: z.number().optional(),
+  imperialPowerDelta: z.number().optional(),
+  grainReserveDelta: z.number().optional(),
+  militaryReserveDelta: z.number().optional(),
+  zhiliMoraleDelta: z.number().optional(),
+  zhiliGrainShockDelta: z.number().optional(),
+  zhiliGarrisonDelta: z.number().optional(),
+  zhiliFacilityUpgrade: FacilityIdSchema.optional(),
+  randomProvinceMoraleDelta: z.number().optional(),
+  wuweiScoreDelta: z.number().optional(),
+  entrenchmentDelta: z.number().optional(),
+  randomOfficialLoyaltyDelta: z.number().optional(),
+  cabinetApprovalDelta: z.number().optional(),
+  unlockReformId: z.string().min(1).optional(),
+  recruitReserveTalent: z.union([z.boolean(), InspectionTalentSpecSchema]).optional(),
+  exposeCorruptOfficial: z.boolean().optional(),
+  refreshRandomImpression: z.boolean().optional(),
+  emitRemonstranceMemorial: z.boolean().optional(),
+});
+export type InspectionEffects = z.infer<typeof InspectionEffectsSchema>;
+
+export const InspectionConditionsSchema = z.object({
+  requireMissingReformId: z.string().min(1).optional(),
+  minGrainPriceIndex: z.number().positive().optional(),
+  minTreasury: z.number().nonnegative().optional(),
+  maxTreasury: z.number().nonnegative().optional(),
+  requireCorruptOfficial: z.boolean().optional(),
+  minYear: z.number().int().min(1).optional(),
+  minUsurpationStage: z.number().int().min(1).max(3).optional(),
+  requireActiveRebellion: z.boolean().optional(),
+});
+
+export const InspectionEventSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  category: InspectionEventCategorySchema,
+  weight: z.number().positive(),
+  months: z.array(z.number().int().min(1).max(12)).min(1).optional(),
+  uniqueOnce: z.boolean().optional(),
+  conditions: InspectionConditionsSchema.optional(),
+  narrative: z.string().min(1),
+  highStatCheck: z
+    .object({
+      stat: z.enum(['wisdom', 'martial']),
+      threshold: z.number().min(0).max(100),
+      altNarrative: z.string().min(1),
+      altEffects: InspectionEffectsSchema,
+    })
+    .optional(),
+  effects: InspectionEffectsSchema,
+});
+export type InspectionEvent = z.infer<typeof InspectionEventSchema>;

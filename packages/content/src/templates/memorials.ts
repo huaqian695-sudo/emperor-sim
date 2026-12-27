@@ -113,6 +113,12 @@ const RAW_MEMORIAL_TEMPLATES: MemorialTemplate[] = [
     title: '户部急报国库告罄',
     urgent: true,
   },
+  {
+    id: 'censor_incognito_remonstrance',
+    category: 'info',
+    title: '言官谏阻微服出宫折',
+    urgent: false,
+  },
 ];
 
 export const MEMORIAL_TEMPLATES: Record<string, MemorialTemplate> = Object.fromEntries(

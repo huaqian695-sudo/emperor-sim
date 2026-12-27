@@ -53,6 +53,8 @@ export function renderMemorialFallback(input: RenderMemorialInput): string {
       return `${senderTitle}${senderName}泣血秘报：${params.chiefName ?? '权臣'}结党逼宫，内外勾连，御案屡遭封杀，政令几不出紫禁城！恳请陛下立刻借东厂实据拿下权臣，挽救社稷！`;
     case 'bankruptcy_emergency_report':
       return `户部急报：国库现银已然告罄，尚有亏空 ${params.gap ?? 0} 万两待平！伏乞陛下立决应急之策（举商债、开捐纳、加三饷、欠俸饷或卖内帑），以防朝廷瘫痪。`;
+    case 'censor_incognito_remonstrance':
+      return `${senderTitle}${senderName}泣谏：陛下乃万乘之尊，微服私行市井实非社稷长策！万一宵小窥伺，天下震动。伏乞陛下慎保玉体，今后体察民隐宜遣言官厂卫分赴采风。`;
     default:
       return `${senderTitle}${senderName}谨具奏章，陈说${prov}近况，伏乞圣览。`;
   }

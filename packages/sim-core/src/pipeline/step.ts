@@ -13,7 +13,6 @@ import {
   type StepResult,
   type UiHint,
 } from '../state/types.js';
-import { chance, pickOne } from '../rng/prng.js';
 import { pruneExpiredModifiers, pushChronicle, recordDecision } from '../state/modifiers.js';
 import {
   getNationalAverageGrainPrice,
@@ -57,6 +56,7 @@ import {
   resolveAgendaCommand,
   resolveEmperorProposal,
 } from '../politics/court.js';
+import { runIncognitoInspection } from '../politics/inspections.js';
 import {
   advanceCrisisChainFamine,
   runEventDirector,
@@ -673,35 +673,13 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
         pushChronicle(state, 'emperor', msg);
         uiHints.push({ kind: 'success', message: msg });
       } else {
-        const [ev, nextRng] = pickOne(state.rngState, [
-          'merchant_petition',
-          'peasant_hardship',
-          'scholar_talk',
-        ] as const);
-        state.rngState = nextRng;
-        let msg = '';
-        if (ev === 'merchant_petition') {
-          if (!state.unlockedReformIds.includes('open_merchant_exam')) {
-            state.unlockedReformIds.push('open_merchant_exam');
-            msg = '京郊体察遇晋商筹粮义举，已解锁「开放商籍科考」议案伏笔！';
-          } else {
-            state.emperor.wisdom = clamp(state.emperor.wisdom + 1.5, 0, 100);
-            msg = '京郊体察察知市井商情，智慧略升。';
-          }
-        } else if (ev === 'peasant_hardship') {
-          const [bonus, nextR2] = chance(state.rngState, 0.5);
-          state.rngState = nextR2;
-          if (bonus && state.provinces.zhili) {
-            state.provinces.zhili.morale = clamp(state.provinces.zhili.morale + 2, 0, 100);
-          }
-          state.emperor.wisdom = clamp(state.emperor.wisdom + 1.5, 0, 100);
-          msg = '京郊微行体恤农艰，智慧提升且近畿民心稍安。';
-        } else {
-          state.emperor.wisdom = clamp(state.emperor.wisdom + 2, 0, 100);
-          msg = '京郊访书院论道，智慧增进。';
-        }
-        pushChronicle(state, 'emperor', msg);
-        uiHints.push({ kind: 'info', message: msg });
+        const outcome = runIncognitoInspection(state);
+        domainEvents.push({
+          type: 'INCOGNITO_INSPECTION',
+          summary: outcome.summary,
+          data: { eventId: outcome.event.id, category: outcome.event.category, mitigated: outcome.mitigated },
+        });
+        uiHints.push({ kind: outcome.hintKind, message: outcome.summary });
       }
       return { ok: true, nextState: state, domainEvents, uiHints };
     }
