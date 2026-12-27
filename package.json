@@ -1,0 +1,23 @@
+{
+  "name": "emperor-sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "sim": "tsx scripts/headless-sim.ts",
+    "dev": "npm --workspace @emperor-sim/web run dev",
+    "build": "npm --workspace @emperor-sim/web run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
