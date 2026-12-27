@@ -5,8 +5,16 @@ dist/
 
 # 环境变量与密钥（严禁提交 API Key）
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+
+# 测试覆盖率、本地存档与数据库文件
+coverage/
+*.local.json
+saves/
+*.db
+*.sqlite
+*.sqlite3
 
 # 日志与系统/IDE 文件
 *.log
