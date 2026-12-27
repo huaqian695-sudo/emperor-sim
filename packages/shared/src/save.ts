@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ERROR_CODES, type ErrorCode } from './errors.js';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 const FORBIDDEN_CREDENTIAL_KEYS = new Set([
   'apiKey',
@@ -135,6 +135,88 @@ export const migrations: Record<number, (prev: unknown) => unknown> = {
       directorIdleXuns:
         typeof rawState.directorIdleXuns === 'number' ? rawState.directorIdleXuns : 0,
       regency: rawState.regency === undefined ? null : rawState.regency,
+    };
+    return env;
+  },
+  1: (prev: unknown) => {
+    if (prev === null || typeof prev !== 'object') {
+      throw new Error('Invalid v1 save envelope');
+    }
+    const env = structuredClone(prev) as Record<string, unknown>;
+    const rawState =
+      env.state !== null && typeof env.state === 'object'
+        ? (env.state as Record<string, unknown>)
+        : {};
+    const rawCabinet =
+      rawState.cabinet !== null && typeof rawState.cabinet === 'object'
+        ? (rawState.cabinet as Record<string, unknown>)
+        : {};
+    const rawFiscal =
+      rawState.fiscal !== null && typeof rawState.fiscal === 'object'
+        ? (rawState.fiscal as Record<string, unknown>)
+        : {};
+    const rawStats =
+      rawState.stats !== null && typeof rawState.stats === 'object'
+        ? (rawState.stats as Record<string, unknown>)
+        : {};
+
+    env.schemaVersion = 2;
+    env.state = {
+      ...rawState,
+      schemaVersion: 2,
+      ...(rawState.cabinet !== undefined
+        ? {
+            cabinet: {
+              ...rawCabinet,
+              chiefTenureYears:
+                typeof rawCabinet.chiefTenureYears === 'number'
+                  ? rawCabinet.chiefTenureYears
+                  : 1,
+              entrenchment:
+                typeof rawCabinet.entrenchment === 'number' ? rawCabinet.entrenchment : 0,
+            },
+          }
+        : {}),
+      ...(rawState.fiscal !== undefined
+        ? {
+            fiscal: {
+              ...rawFiscal,
+              debtAnnualService:
+                typeof rawFiscal.debtAnnualService === 'number' ? rawFiscal.debtAnnualService : 0,
+              debtYearsRemaining:
+                typeof rawFiscal.debtYearsRemaining === 'number'
+                  ? rawFiscal.debtYearsRemaining
+                  : 0,
+              palaceAssetsSoldThisYear:
+                typeof rawFiscal.palaceAssetsSoldThisYear === 'number'
+                  ? rawFiscal.palaceAssetsSoldThisYear
+                  : 0,
+              merchantLoansCount:
+                typeof rawFiscal.merchantLoansCount === 'number'
+                  ? rawFiscal.merchantLoansCount
+                  : 0,
+            },
+          }
+        : {}),
+      ...(rawState.stats !== undefined
+        ? {
+            stats: {
+              ...rawStats,
+              activeGovernanceActionsThisYear:
+                typeof rawStats.activeGovernanceActionsThisYear === 'number'
+                  ? rawStats.activeGovernanceActionsThisYear
+                  : 0,
+              maxUsurpationStage:
+                typeof rawStats.maxUsurpationStage === 'number'
+                  ? rawStats.maxUsurpationStage
+                  : 0,
+              bankruptcyResolutionsTotal:
+                typeof rawStats.bankruptcyResolutionsTotal === 'number'
+                  ? rawStats.bankruptcyResolutionsTotal
+                  : 0,
+            },
+          }
+        : {}),
     };
     return env;
   },

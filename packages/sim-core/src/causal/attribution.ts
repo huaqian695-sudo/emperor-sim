@@ -7,26 +7,30 @@ export function computeTopCausalDecisions(
   state: Readonly<GameState>,
   _context: 'year_end' | 'game_over' | 'current' = 'current'
 ): CausalChainEntry[] {
-  const triggerBoost = new Set<string>();
+  const triggerBoost = new Map<string, string>();
   for (const crisis of state.crises) {
     if (crisis.stage > 0 || state.gameOver !== null) {
       for (const decId of crisis.triggerDecisionIds) {
-        triggerBoost.add(decId);
+        triggerBoost.set(decId, crisis.id);
       }
     }
   }
 
   const scored = state.decisionLog.map((rec) => {
     const modifierCount = state.modifiers.filter((m) => m.sourceId === rec.id).length;
-    const isTrigger = triggerBoost.has(rec.id);
-    const totalScore = rec.impactScore + modifierCount * 3 + (isTrigger ? 18 : 0);
+    const crisisId = triggerBoost.get(rec.id);
+    const totalScore = rec.impactScore + modifierCount * 3 + (crisisId ? 18 : 0);
     const year = Math.floor(rec.turnIndex / 36) + 1;
     const rem = rec.turnIndex % 36;
     const month = Math.floor(rem / 3) + 1;
     const xun = ((rem % 3) + 1) as 1 | 2 | 3;
 
     let chainDescription = rec.summary;
-    if (isTrigger) {
+    if (crisisId === 'chain_cabinet_usurpation') {
+      chainDescription += ' → 纵容内阁坐大 → 升级为实质架空危机';
+    } else if (crisisId === 'chain_bankruptcy') {
+      chainDescription += ' → 财政入不敷出 → 触发破产平账危机';
+    } else if (crisisId === 'chain_famine_revolt') {
       chainDescription += ' → 诱发粮价/民心失衡 → 升级为民变危机';
     } else if (modifierCount > 0) {
       chainDescription += ` → 留下 ${modifierCount} 项持续修正`;

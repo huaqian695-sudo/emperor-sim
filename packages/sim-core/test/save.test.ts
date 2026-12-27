@@ -34,7 +34,7 @@ describe('Save Envelope & Schema Migration (Invariant 7)', () => {
     expect(loaded.state).toEqual(state);
   });
 
-  it('migrates v0 saves to v1 cleanly', () => {
+  it('migrates v0 saves through v1 to v2 cleanly', () => {
     const v0 = {
       schemaVersion: 0,
       savedAt: '2026-12-27T00:00:00.000Z',
@@ -60,11 +60,93 @@ describe('Save Envelope & Schema Migration (Invariant 7)', () => {
     };
 
     const migrated = deserializeAndMigrateSave(JSON.stringify(v0));
-    expect(migrated.schemaVersion).toBe(1);
+    expect(migrated.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     const st = migrated.state as Record<string, unknown>;
+    expect(st.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect((st.imperialPower as Record<string, unknown>).wuweiScore).toBe(0);
     expect(st.directorIdleXuns).toBe(0);
     expect(st.regency).toBeNull();
+  });
+
+  it('migrates v1 saves to v2 with numeric defaults for Milestone 1.1 fields', () => {
+    const v1 = {
+      schemaVersion: 1,
+      savedAt: '2026-12-27T05:00:00.000Z',
+      revision: 3,
+      meta: {
+        slotId: 'p0_slot',
+        dynastyName: '大昌',
+        eraName: '永昌',
+        emperorName: '沈昭',
+        year: 2,
+        month: 3,
+        xun: 2,
+        scenarioId: 'peaceful_succession',
+      },
+      state: {
+        schemaVersion: 1,
+        rngState: 12345,
+        scenarioId: 'peaceful_succession',
+        calendar: { year: 2, month: 3, xun: 2, turnIndex: 43 },
+        imperialPower: { current: 55, cap: 120, lastYield: 7, wuweiScore: 10 },
+        directorIdleXuns: 1,
+        regency: null,
+        officials: {},
+        cabinet: {
+          chiefGrandSecretaryId: 'off_personnel_1',
+          grandSecretaryIds: ['off_revenue_1', 'off_rites_1', 'off_war_1'],
+          approval: 75,
+          lastReshuffledYear: 1,
+        },
+        fiscal: {
+          taxRate: 0.1,
+          fixedExpensesAnnual: { salaries: 90, nobleStipends: 50 },
+          budgetTiers: {
+            militaryPay: 2,
+            publicWorks: 2,
+            reliefReserve: 2,
+            secretPolice: 1,
+            palaceUpkeep: 2,
+          },
+          projectedAnnualIncome: 480,
+          projectedAnnualExpense: 420,
+          actualIncomeYtd: 0,
+          actualRoutineExpenseYtd: 0,
+          emergencyExpenseYtd: 0,
+          reliefReserveRemaining: 60,
+          unexplainedShortfallLastYear: 20,
+          pendingBankruptcyGap: 0,
+          lastAnnualCollectionLoss: 0,
+          lastAnnualExpenseInflation: 0,
+        },
+        stats: {
+          consecutiveSurplusYears: 1,
+          consecutiveNoAbsentYears: 1,
+          absentMonthsThisYear: 0,
+          facilityUpgradesTotal: 3,
+          peakGrainPrice: 1.1,
+          minNationalMorale: 52,
+          maxRebellionLevel: 0,
+          forcedDecreesTotal: 0,
+          overdraftApTotal: 0,
+          monthlyCourtsHeld: 2,
+          nextIdCounter: 10,
+        },
+      },
+    };
+
+    const migrated = deserializeAndMigrateSave<GameState>(JSON.stringify(v1));
+    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.state.schemaVersion).toBe(2);
+    expect(migrated.state.cabinet.chiefTenureYears).toBe(1);
+    expect(migrated.state.cabinet.entrenchment).toBe(0);
+    expect(migrated.state.fiscal.debtAnnualService).toBe(0);
+    expect(migrated.state.fiscal.debtYearsRemaining).toBe(0);
+    expect(migrated.state.fiscal.palaceAssetsSoldThisYear).toBe(0);
+    expect(migrated.state.fiscal.merchantLoansCount).toBe(0);
+    expect(migrated.state.stats.activeGovernanceActionsThisYear).toBe(0);
+    expect(migrated.state.stats.maxUsurpationStage).toBe(0);
+    expect(migrated.state.stats.bankruptcyResolutionsTotal).toBe(0);
   });
 
   it('rejects newer schemaVersion and forbidden credential keys', () => {

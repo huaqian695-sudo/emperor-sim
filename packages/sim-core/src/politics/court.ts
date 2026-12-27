@@ -12,9 +12,11 @@ import {
   type Official,
 } from '../state/types.js';
 import { addModifier, nextId, pushChronicle, recordDecision } from '../state/modifiers.js';
+import { chance } from '../rng/prng.js';
 import { clamp } from '../economy/market.js';
 import { spendEmergencySilver } from '../economy/fiscal.js';
 import {
+  computeMinistryBonus,
   computeProposalOppositionIp,
   computeResolutionIpCost,
   consumeImperialPower,
@@ -22,6 +24,10 @@ import {
 } from './cabinet.js';
 import { resolveIntentToken } from './knowledge.js';
 import { evaluateTodos, retireAndReplaceOfficial } from './memorials.js';
+import {
+  getUsurpationStage,
+  reduceUsurpationEntrenchment,
+} from '../crises/chain-usurpation.js';
 
 export function buildTemplateDebateLines(
   state: Readonly<GameState>,
@@ -242,7 +248,10 @@ export function executeAgendaEffect(
           ? warOfficials.reduce((a, o) => a + o.hiddenStats.integrity, 0) / warOfficials.length
           : 60;
       const effectivePower =
-        (isImperial ? 34 : 18) * (0.65 + (warIntegrity / 100) * 0.45) * (0.5 + 0.5 * (milUsed / mil));
+        (isImperial ? 34 : 18) *
+        (0.65 + (warIntegrity / 100) * 0.45) *
+        (0.5 + 0.5 * (milUsed / mil)) *
+        (1 + computeMinistryBonus(state, 'war'));
 
       if (prov) {
         prov.rebellionLevel = clamp(prov.rebellionLevel - effectivePower, 0, 100);
@@ -286,6 +295,10 @@ export function executeAgendaEffect(
           }
         }
       }
+      reduceUsurpationEntrenchment(state, chosenLevel >= 2 ? 16 : 2);
+      if (chosenLevel >= 2) {
+        state.stats.activeGovernanceActionsThisYear += 1;
+      }
       return chosenLevel >= 2
         ? '严查贪腐账目，朝堂清廉明显回升，部分官僚心生芥蒂。'
         : '申饬各署慎守法度，清廉略有好转。';
@@ -295,7 +308,22 @@ export function executeAgendaEffect(
       const targetId = String(agenda.params.targetId ?? '');
       const target = state.officials[targetId];
       if (target && target.status === 'active') {
+        if (chosenLevel < 2) {
+          target.publicStats.prestige = clamp(target.publicStats.prestige - 5, 5, 100);
+          target.hiddenStats.loyalty = clamp(target.hiddenStats.loyalty - 4, 5, 100);
+          reduceUsurpationEntrenchment(state, 3);
+          return `已降职申饬${target.name}，仍留原任。`;
+        }
+        const wasCabinet =
+          state.cabinet.chiefGrandSecretaryId === target.id ||
+          state.cabinet.grandSecretaryIds.includes(target.id);
         retireAndReplaceOfficial(state, target);
+        if (wasCabinet) {
+          reduceUsurpationEntrenchment(state, 28);
+          state.stats.activeGovernanceActionsThisYear += 2;
+        } else {
+          state.stats.activeGovernanceActionsThisYear += 1;
+        }
         return `已罢黜${target.name}并补任新人。`;
       }
       return '目标官员已不在任。';
@@ -355,6 +383,9 @@ export function resolveAgendaCommand(
 
   if (resolution === 'veto') {
     state.stats.forcedDecreesTotal += 1;
+    state.stats.activeGovernanceActionsThisYear += 1;
+  } else if (resolution === 'modify') {
+    state.stats.activeGovernanceActionsThisYear += 1;
   }
 
   const decId = recordDecision(state, {
@@ -400,6 +431,28 @@ export function resolveEmperorProposal(
       pushChronicle(state, 'court', `御案「${tpl.title}」遭内阁反对，陛下暂缓收回。`);
       return { ok: true, summary: `内阁反对「${tpl.title}」，已暂缓收回。` };
     }
+    // 架空三阶：政令不出紫禁城（反腐与罢免仍可作为拆弹入口）
+    if (
+      getUsurpationStage(state) >= 3 &&
+      templateId !== 'propose_anti_corruption_drive' &&
+      templateId !== 'propose_dismiss_official'
+    ) {
+      const [blocked, nextRng] = chance(state.rngState, 0.5);
+      state.rngState = nextRng;
+      if (blocked) {
+        const blockCost = Math.max(6, Math.round(oppCost / 2));
+        consumeImperialPower(state, Math.min(state.imperialPower.current, blockCost), true);
+        pushChronicle(
+          state,
+          'crisis',
+          `权臣结党联手封杀御案「${tpl.title}」，政令不出紫禁城！`
+        );
+        return {
+          ok: true,
+          summary: `内阁铁桶护短、联手封杀「${tpl.title}」，政令不出紫禁城！`,
+        };
+      }
+    }
     if (!consumeImperialPower(state, oppCost, true)) {
       return {
         ok: false,
@@ -409,6 +462,7 @@ export function resolveEmperorProposal(
     }
     state.stats.forcedDecreesTotal += 1;
   }
+  state.stats.activeGovernanceActionsThisYear += 1;
 
   const decId = recordDecision(state, {
     kind: `proposal_${templateId}`,
@@ -527,7 +581,14 @@ export function resolveEmperorProposal(
     case 'propose_dismiss_official': {
       const off = targetId ? state.officials[targetId] : undefined;
       if (off && off.status === 'active') {
+        const wasCabinet =
+          state.cabinet.chiefGrandSecretaryId === off.id ||
+          state.cabinet.grandSecretaryIds.includes(off.id);
         retireAndReplaceOfficial(state, off);
+        if (wasCabinet) {
+          reduceUsurpationEntrenchment(state, 28);
+          state.stats.activeGovernanceActionsThisYear += 1;
+        }
         for (const peer of Object.values(state.officials)) {
           if (peer.status === 'active' && peer.socialClass === off.socialClass) {
             peer.hiddenStats.loyalty = clamp(peer.hiddenStats.loyalty - 3, 5, 100);
@@ -578,6 +639,43 @@ export function handleAbsentCourtIfMonthEnd(state: GameState): void {
   }
   state.agendaQueue = remaining;
 
+  // 休朝政弛：长期缺席常朝侵蚀京官清廉、消耗国库浮费，并逐步触发内阁专擅危机
+  for (const off of Object.values(state.officials)) {
+    if (off.status === 'active' && off.post.kind === 'ministry') {
+      off.hiddenStats.integrity = Math.max(
+        25,
+        Math.round((off.hiddenStats.integrity - 0.65) * 10) / 10
+      );
+    }
+  }
+  if (state.absentCourtStreak >= 3) {
+    spendEmergencySilver(state, 10, false);
+  }
+  if (state.absentCourtStreak >= 4) {
+    state.imperialPower.wuweiScore = Math.max(
+      0,
+      Math.round((state.imperialPower.wuweiScore - 6) * 10) / 10
+    );
+  }
+  if (state.absentCourtStreak % 3 === 0) {
+    const decId = recordDecision(state, {
+      kind: 'absent_court_slack',
+      summary: `连续休朝 ${state.absentCourtStreak} 月，政弛民困`,
+      affectedIds: Object.keys(state.provinces),
+      causeDecisionIds: [],
+      impactScore: 7,
+    });
+    for (const prov of Object.values(state.provinces)) {
+      addModifier(state, {
+        target: { kind: 'living_standard', provinceId: prov.id, socialClass: 'tenant' },
+        delta: -1.5,
+        sourceType: 'decision',
+        sourceId: decId,
+        label: '休朝政弛',
+        expiresTurn: state.calendar.turnIndex + 12,
+      });
+    }
+  }
   pushChronicle(
     state,
     'court',

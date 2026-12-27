@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BUDGET_LINE_LABELS,
   CLASS_LABELS,
@@ -10,6 +10,7 @@ import {
   computeCabinetApproval,
   computeProjectedFiscal,
   getBudgetTierCost,
+  getReplaceChiefIpCost,
   previewDecision,
   validateAnnualBudget,
   type BudgetLineKey,
@@ -18,6 +19,7 @@ import {
   type GameState,
 } from '@emperor-sim/sim-core';
 import { PreviewBadge } from './PreviewBadge.js';
+import { BankruptcyModalCard } from './BankruptcyModalCard.js';
 
 interface Props {
   state: GameState;
@@ -35,12 +37,37 @@ export function NewYearCourt({ state, dispatch }: Props) {
   );
 
   const [chiefId, setChiefId] = useState<string>(
-    state.cabinet.chiefGrandSecretaryId ?? ministryOfficials[0]?.id ?? 'off_personnel_1'
+    state.cabinet.chiefGrandSecretaryId &&
+      ministryOfficials.some((o) => o.id === state.cabinet.chiefGrandSecretaryId)
+      ? state.cabinet.chiefGrandSecretaryId
+      : (ministryOfficials[0]?.id ?? 'off_personnel_1')
   );
   const [secIds, setSecIds] = useState<[string, string, string]>(() => {
-    const cur = state.cabinet.grandSecretaryIds;
-    if (cur.length === 3) return [cur[0]!, cur[1]!, cur[2]!];
-    return ['off_revenue_1', 'off_rites_1', 'off_war_1'];
+    const usedMinistries = new Set<string>();
+    const chiefObj = ministryOfficials.find((o) => o.id === chiefId);
+    if (chiefObj && chiefObj.post.kind === 'ministry') {
+      usedMinistries.add(chiefObj.post.ministry);
+    }
+    const picked: string[] = [];
+    for (const id of state.cabinet.grandSecretaryIds) {
+      const o = ministryOfficials.find((m) => m.id === id);
+      if (o && o.post.kind === 'ministry' && !usedMinistries.has(o.post.ministry) && picked.length < 3) {
+        picked.push(o.id);
+        usedMinistries.add(o.post.ministry);
+      }
+    }
+    for (const o of ministryOfficials) {
+      if (picked.length >= 3) break;
+      if (o.post.kind === 'ministry' && !usedMinistries.has(o.post.ministry)) {
+        picked.push(o.id);
+        usedMinistries.add(o.post.ministry);
+      }
+    }
+    return [
+      picked[0] ?? 'off_revenue_1',
+      picked[1] ?? 'off_rites_1',
+      picked[2] ?? 'off_war_1',
+    ];
   });
 
   const draft = state.newYearCourt.cabinetBudgetDraft;
@@ -50,6 +77,57 @@ export function NewYearCourt({ state, dispatch }: Props) {
   const [taxRate, setTaxRate] = useState<number>(
     () => draft?.taxRate ?? state.fiscal.taxRate
   );
+
+  // Sync cabinet selections cleanly when entering cabinet_formation in a new year
+  useEffect(() => {
+    if (stepName !== 'cabinet_formation') return;
+    const nextChief =
+      state.cabinet.chiefGrandSecretaryId &&
+      ministryOfficials.some((o) => o.id === state.cabinet.chiefGrandSecretaryId)
+        ? state.cabinet.chiefGrandSecretaryId
+        : (ministryOfficials[0]?.id ?? 'off_personnel_1');
+    const usedMinistries = new Set<string>();
+    const chiefObj = ministryOfficials.find((o) => o.id === nextChief);
+    if (chiefObj && chiefObj.post.kind === 'ministry') {
+      usedMinistries.add(chiefObj.post.ministry);
+    }
+    const picked: string[] = [];
+    for (const id of state.cabinet.grandSecretaryIds) {
+      const o = ministryOfficials.find((m) => m.id === id);
+      if (o && o.post.kind === 'ministry' && !usedMinistries.has(o.post.ministry) && picked.length < 3) {
+        picked.push(o.id);
+        usedMinistries.add(o.post.ministry);
+      }
+    }
+    for (const o of ministryOfficials) {
+      if (picked.length >= 3) break;
+      if (o.post.kind === 'ministry' && !usedMinistries.has(o.post.ministry)) {
+        picked.push(o.id);
+        usedMinistries.add(o.post.ministry);
+      }
+    }
+    setChiefId(nextChief);
+    setSecIds([
+      picked[0] ?? 'off_revenue_1',
+      picked[1] ?? 'off_rites_1',
+      picked[2] ?? 'off_war_1',
+    ]);
+  }, [stepName, state.calendar.year, state.cabinet.chiefGrandSecretaryId, state.cabinet.grandSecretaryIds, ministryOfficials]);
+
+  // Sync budget draft cleanly when a new draft or new year arrives
+  useEffect(() => {
+    if (draft) {
+      setTiers({ ...draft.budgetTiers });
+      setTaxRate(draft.taxRate);
+    } else {
+      setTiers({ ...state.fiscal.budgetTiers });
+      setTaxRate(state.fiscal.taxRate);
+    }
+  }, [draft, state.calendar.year]);
+
+  if (state.fiscal.pendingBankruptcyGap > 0) {
+    return <BankruptcyModalCard state={state} dispatch={dispatch} />;
+  }
 
   if (stepName === 'fiscal_settlement') {
     const rep = state.newYearCourt.settlementReport;
@@ -100,7 +178,7 @@ export function NewYearCourt({ state, dispatch }: Props) {
             <div className="memorial-text">
               国库变动：{rep.treasuryBefore.toFixed(0)} → <strong>{rep.treasuryAfter.toFixed(0)}</strong> 万两
               {rep.reliefReturned > 0 ? `（含未用尽赈灾预备金退库 ${rep.reliefReturned.toFixed(0)} 万两）` : ''}
-              {rep.bankruptcyGap > 0 ? `；缺口 ${rep.bankruptcyGap.toFixed(0)} 万两已触发临时紧缩。` : '。'}
+              {rep.bankruptcyGap > 0 ? `；缺口 ${rep.bankruptcyGap.toFixed(0)} 万两须以五毒药强制平账。` : '。'}
             </div>
           </>
         ) : null}
@@ -125,12 +203,18 @@ export function NewYearCourt({ state, dispatch }: Props) {
     const isValid =
       new Set(selectedAll).size === 4 && new Set(selectedMinistries).size === 4;
     const estApproval = isValid ? computeCabinetApproval(state, chiefId, secIds) : 0;
+    const replaceChiefIpCost = isValid ? getReplaceChiefIpCost(state, chiefId) : 0;
 
     return (
       <div className="card urgent">
         <div className="card-header">
           <span className="card-title">新年大朝会 · 第二步：组阁 4 人兼任</span>
-          <span className="pill">{isValid ? `预计拥戴度：${estApproval.toFixed(0)}` : '须选不同部门 4 人'}</span>
+          <div className="badge-row">
+            <span className="pill">{isValid ? `预计拥戴度：${estApproval.toFixed(0)}` : '须选不同部门 4 人'}</span>
+            {replaceChiefIpCost > 0 && (
+              <span className="pill danger">撤换权臣首辅耗 {replaceChiefIpCost} 皇权</span>
+            )}
+          </div>
         </div>
         <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
           全部从 14 名直管京官兼任，每部最多 1 人；首辅所在部门效率 +20%，其余大学士各 +10%。
@@ -192,6 +276,8 @@ export function NewYearCourt({ state, dispatch }: Props) {
   // budget_and_tax
   const proj = computeProjectedFiscal(state, taxRate, tiers);
   const budgetOk = validateAnnualBudget(proj.projectedIncome, proj.projectedExpense);
+  const isMinAusterity = BUDGET_LINE_KEYS.every((k) => tiers[k] === 0);
+  const canSubmit = budgetOk || isMinAusterity;
   const matchesDraft =
     draft !== null &&
     Math.abs(taxRate - draft.taxRate) < 0.001 &&
@@ -219,7 +305,14 @@ export function NewYearCourt({ state, dispatch }: Props) {
           <span className="stat-value">{proj.projectedIncome.toFixed(0)} 万两</span>
         </div>
         <div className="stat-row">
-          <span className="stat-label">账面常规预算支出（含固定140）</span>
+          <span className="stat-label">
+            账面常规预算支出（含固定{' '}
+            {state.fiscal.fixedExpensesAnnual.salaries + state.fiscal.fixedExpensesAnnual.nobleStipends}
+            {state.fiscal.debtYearsRemaining > 0 && state.fiscal.debtAnnualService > 0
+              ? ` + 商债还息 ${state.fiscal.debtAnnualService}`
+              : ''}
+            ）
+          </span>
           <span
             className="stat-value"
             style={{ color: budgetOk ? 'var(--jade)' : 'var(--cinnabar)' }}
@@ -271,9 +364,14 @@ export function NewYearCourt({ state, dispatch }: Props) {
 
       <PreviewBadge preview={preview} />
 
-      {!budgetOk && (
+      {!budgetOk && !isMinAusterity && (
         <div className="toast danger">
-          硬约束：账面常规支出不得超过账面预计常规收入，请调低档位或提高税率。
+          硬约束：账面常规支出不得超过账面预计常规收入，请调低档位或提高税率（五档全归零方可应急缩编过堂）。
+        </div>
+      )}
+      {!budgetOk && isMinAusterity && (
+        <div className="toast danger">
+          岁入骤减不敷固定开销，提交最低缩编案后将计入破产缺口并强制进入「五毒药」平账。
         </div>
       )}
 
@@ -288,8 +386,8 @@ export function NewYearCourt({ state, dispatch }: Props) {
             恢复内阁票拟
           </button>
         )}
-        <button className="primary" disabled={!budgetOk} onClick={() => dispatch(cmd)}>
-          {matchesDraft ? '采纳票拟并颁行预算' : '修改票拟并颁行预算'}（耗 2 AP）
+        <button className="primary" disabled={!canSubmit} onClick={() => dispatch(cmd)}>
+          {matchesDraft ? '采纳票拟并颁行预算' : isMinAusterity && !budgetOk ? '以最低缩编案应急过堂' : '修改票拟并颁行预算'}（耗 2 AP）
         </button>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { FACILITY_LABELS, SIM_CONSTANTS, renderMemorialFallback } from '@emperor-sim/content';
 import { FACILITIES, type FacilityId, type GameState } from '../state/types.js';
 import { nextId, pushChronicle } from '../state/modifiers.js';
+import { computeMinistryBonus } from '../politics/cabinet.js';
 import { getProvinceTotalPopulation } from './market.js';
 
 function chooseFacilityToUpgrade(state: GameState, provinceId: string): FacilityId | null {
@@ -62,10 +63,23 @@ export function runProvincialAutonomy(state: GameState): void {
       state.imperialPower.wuweiScore * SIM_CONSTANTS.PROVINCE_BUILD.wuweiSpeedBonusPerPoint
     );
   const approvalMult = 0.85 + (state.cabinet.approval / 100) * 0.3;
+  const worksMult = 1 + computeMinistryBonus(state, 'works');
 
   for (const prov of Object.values(state.provinces)) {
     const pop = getProvinceTotalPopulation(prov);
     const retainedShare = 1 - prov.remittanceRate;
+
+    // 高起运比例持续磨损督抚忠诚
+    if (prov.remittanceRate > 0.68 && prov.governorId) {
+      const gov = state.officials[prov.governorId];
+      if (gov && gov.status === 'active') {
+        const drain = (prov.remittanceRate - 0.68) * 1.6;
+        gov.hiddenStats.loyalty = Math.max(
+          5,
+          Math.round((gov.hiddenStats.loyalty - drain) * 100) / 100
+        );
+      }
+    }
 
     // Local retained income trickle (even in vacuum, taxes exist; only construction pauses)
     const grossAnnualEst =
@@ -85,7 +99,7 @@ export function runProvincialAutonomy(state: GameState): void {
     // Build progress driven by local treasury, governor admin, cabinet approval, and wuwei
     const governor = prov.governorId ? state.officials[prov.governorId] : undefined;
     const govFactor = governor ? 0.75 + (governor.publicStats.admin / 100) * 0.5 : 0.7;
-    prov.buildProgress += 1.6 * govFactor * approvalMult * wuweiSpeedMult;
+    prov.buildProgress += 1.6 * govFactor * approvalMult * wuweiSpeedMult * worksMult;
 
     const targetFacility = chooseFacilityToUpgrade(state, prov.id);
     if (targetFacility) {

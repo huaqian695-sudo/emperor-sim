@@ -142,6 +142,28 @@ export function getMarketAlerts(state: Readonly<GameState>): MarketAlert[] {
     });
   }
 
+  const c4 = state.crises.find((c) => c.id === 'chain_cabinet_usurpation');
+  if (c4 && c4.stage >= 1) {
+    alerts.push({
+      id: 'usurpation_alert',
+      severity: c4.stage >= 2 ? 'danger' : 'warning',
+      label:
+        c4.stage >= 3
+          ? '权臣逼宫（政令受阻）'
+          : c4.stage === 2
+            ? '实权旁落（内阁架空）'
+            : '内阁专擅预警',
+    });
+  }
+
+  if (state.fiscal.pendingBankruptcyGap > 0) {
+    alerts.push({
+      id: 'bankruptcy_gap',
+      severity: 'danger',
+      label: `国库告罄（待平 ${state.fiscal.pendingBankruptcyGap.toFixed(0)}万）`,
+    });
+  }
+
   return alerts;
 }
 

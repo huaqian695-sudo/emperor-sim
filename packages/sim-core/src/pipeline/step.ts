@@ -1,10 +1,12 @@
 import {
+  MEMORIAL_TEMPLATES,
   SIM_CONSTANTS,
   renderAudienceReplyFallback,
   renderYearSummaryFallback,
 } from '@emperor-sim/content';
 import { ERROR_CODES } from '@emperor-sim/shared';
 import {
+  BUDGET_LINE_KEYS,
   type DomainEvent,
   type GameCommand,
   type GameState,
@@ -61,6 +63,12 @@ import {
   updateScenarioGoals,
 } from '../crises/chain-famine.js';
 import {
+  advanceCrisisChainUsurpation,
+  getReplaceChiefIpCost,
+  reduceUsurpationEntrenchment,
+} from '../crises/chain-usurpation.js';
+import { resolveBankruptcyPoison } from '../crises/chain-bankruptcy.js';
+import {
   beginEmperorNewXun,
   settleEmperorEndOfXun,
   spendEmperorAp,
@@ -74,6 +82,9 @@ export function canFastForward(state: Readonly<GameState>): {
   if (state.gameOver !== null) {
     return { allowed: false, reason: '本局已终结' };
   }
+  if (state.fiscal.pendingBankruptcyGap > 0) {
+    return { allowed: false, reason: '须先择定破产平账毒药' };
+  }
   if (state.newYearCourt.pendingStep !== null) {
     return { allowed: false, reason: '须先完成新年大朝会' };
   }
@@ -81,13 +92,7 @@ export function canFastForward(state: Readonly<GameState>): {
     return { allowed: false, reason: '正在朝会中' };
   }
   const hasUrgentMemorial = state.memorials.some(
-    (m) =>
-      m.status === 'unread' &&
-      (m.templateId === 'drought_report' ||
-        m.templateId === 'rebellion_alert' ||
-        m.templateId === 'censor_grain_warning' ||
-        m.templateId === 'request_tax_exemption' ||
-        m.templateId === 'request_relief_grain')
+    (m) => m.status === 'unread' && MEMORIAL_TEMPLATES[m.templateId]?.urgent === true
   );
   if (hasUrgentMemorial) {
     return { allowed: false, reason: '案头尚有紧急奏折' };
@@ -154,9 +159,11 @@ function executeEndXunAndBeginNext(
   updateSecretPoliceIntel(state);
   evaluateTodos(state);
 
-  // 9. 事件导演节奏器 & 危机链一
+  // 9. 事件导演节奏器 & 危机链一 & 危机链四（实质架空）
   runEventDirector(state);
   advanceCrisisChainFamine(state);
+  if (state.gameOver !== null) return;
+  advanceCrisisChainUsurpation(state);
   if (state.gameOver !== null) return;
 
   pruneExpiredModifiers(state);
@@ -232,12 +239,25 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
     return fail(state, ERROR_CODES.GAME_OVER, '本局已然终结，请开新局或读取存档。');
   }
 
+  // Mandatory Bankruptcy Five Poisons gate
+  if (
+    state.fiscal.pendingBankruptcyGap > 0 &&
+    command.type !== 'RESOLVE_BANKRUPTCY'
+  ) {
+    return fail(
+      state,
+      ERROR_CODES.BANKRUPTCY_RESOLUTION_REQUIRED,
+      '国库告罄，须先择定平账毒药清零亏空。'
+    );
+  }
+
   // Block advancing xun or non-new-year actions when New Year Grand Court is pending
   if (
     state.newYearCourt.pendingStep !== null &&
     command.type !== 'NEW_YEAR_ACK_SETTLEMENT' &&
     command.type !== 'NEW_YEAR_FORM_CABINET' &&
-    command.type !== 'NEW_YEAR_SET_BUDGET_AND_TAX'
+    command.type !== 'NEW_YEAR_SET_BUDGET_AND_TAX' &&
+    command.type !== 'RESOLVE_BANKRUPTCY'
   ) {
     return fail(
       state,
@@ -265,8 +285,21 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
         return fail(state, ERROR_CODES.INVALID_CABINET, valid.reason);
       }
 
+      const prevChiefId = state.cabinet.chiefGrandSecretaryId;
+      const changingChief = prevChiefId !== command.chiefId;
+      if (changingChief) {
+        const replaceIpCost = getReplaceChiefIpCost(state, command.chiefId);
+        if (replaceIpCost > 0 && !consumeImperialPower(state, replaceIpCost, true)) {
+          return fail(
+            state,
+            ERROR_CODES.INSUFFICIENT_IMPERIAL_POWER,
+            `权臣把持中枢，撤换首辅需皇权 ${replaceIpCost} 点（现有 ${state.imperialPower.current.toFixed(0)}）；可用东厂查明把柄使扣点减半。`
+          );
+        }
+      }
+
       const oldMembers = new Set<string>();
-      if (state.cabinet.chiefGrandSecretaryId) oldMembers.add(state.cabinet.chiefGrandSecretaryId);
+      if (prevChiefId) oldMembers.add(prevChiefId);
       for (const sId of state.cabinet.grandSecretaryIds) oldMembers.add(sId);
 
       const newMembers = new Set<string>([command.chiefId, ...command.secretaryIds]);
@@ -281,6 +314,13 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
 
       state.cabinet.chiefGrandSecretaryId = command.chiefId;
       state.cabinet.grandSecretaryIds = [...command.secretaryIds];
+      if (changingChief) {
+        state.cabinet.chiefTenureYears = 0;
+        reduceUsurpationEntrenchment(state, 25);
+        state.stats.activeGovernanceActionsThisYear += 2;
+      } else {
+        state.cabinet.chiefTenureYears += 1;
+      }
       state.cabinet.approval = computeCabinetApproval(state);
       state.cabinet.lastReshuffledYear = state.calendar.year;
 
@@ -324,11 +364,22 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
         command.remittanceOverrides
       );
 
+      const isMinAusterity = BUDGET_LINE_KEYS.every((k) => command.budgetTiers[k] === 0);
       if (!validateAnnualBudget(projectedIncome, projectedExpense)) {
-        return fail(
+        if (!isMinAusterity) {
+          return fail(
+            state,
+            ERROR_CODES.BUDGET_EXCEEDS_INCOME,
+            `账面常规支出 (${projectedExpense.toFixed(1)} 万两) 不得超过预计常规收入 (${projectedIncome.toFixed(1)} 万两)`
+          );
+        }
+        const gap = Math.round((projectedExpense - projectedIncome) * 10) / 10;
+        state.fiscal.pendingBankruptcyGap =
+          Math.round((state.fiscal.pendingBankruptcyGap + gap) * 10) / 10;
+        pushChronicle(
           state,
-          ERROR_CODES.BUDGET_EXCEEDS_INCOME,
-          `账面常规支出 (${projectedExpense.toFixed(1)} 万两) 不得超过预计常规收入 (${projectedIncome.toFixed(1)} 万两)`
+          'fiscal',
+          `岁入骤减不敷固定开销，以最低缩编案应急过堂，缺口 ${gap} 万两记入破产预警。`
         );
       }
 
@@ -378,12 +429,15 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
           if (Math.abs(diff) > 0.01 && prov.governorId) {
             const gov = state.officials[prov.governorId];
             if (gov) {
-              gov.hiddenStats.loyalty = clamp(gov.hiddenStats.loyalty - diff * 35, 5, 100);
+              gov.hiddenStats.loyalty = clamp(gov.hiddenStats.loyalty - diff * 55, 5, 100);
             }
           }
         }
       }
 
+      if (command.decision !== 'adopt') {
+        state.stats.activeGovernanceActionsThisYear += 1;
+      }
       if (taxRate > prevTax + 0.005) {
         recordDecision(state, {
           kind: 'new_year_tax_raise',
@@ -437,6 +491,7 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
         );
       }
       state.secretPolice.activeTargetIds.push(off.id);
+      state.stats.activeGovernanceActionsThisYear += 1;
       const isProv = off.post.kind === 'governor';
       const msg = `已派东厂暗查${off.name}（${isProv ? '地方官 3 旬一报' : '京官次旬回报'}）。`;
       pushChronicle(state, 'spy', msg);
@@ -567,6 +622,7 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
         1.0
       );
       // Every audience updates an impression record if not probing (or probe succeeded)
+      state.stats.activeGovernanceActionsThisYear += 1;
       if (command.intentToken !== 'probe') {
         recordImpression(state, off.id);
       }
@@ -687,6 +743,16 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
         off.transit = null;
         off.post = command.targetPost;
       }
+      return { ok: true, nextState: state, domainEvents, uiHints };
+    }
+
+    case 'RESOLVE_BANKRUPTCY': {
+      const res = resolveBankruptcyPoison(state, command.poison);
+      if (!res.ok) {
+        return fail(state, res.code, res.reason);
+      }
+      domainEvents.push({ type: 'BANKRUPTCY_RESOLVED', summary: res.summary });
+      uiHints.push({ kind: 'warning', message: res.summary });
       return { ok: true, nextState: state, domainEvents, uiHints };
     }
 

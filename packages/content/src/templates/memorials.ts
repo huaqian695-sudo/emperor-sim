@@ -89,6 +89,30 @@ const RAW_MEMORIAL_TEMPLATES: MemorialTemplate[] = [
     linkedAgendaTemplateId: 'local_yamen_rectification',
     predicateType: 'agenda_passed',
   },
+  {
+    id: 'censor_usurpation_warning',
+    category: 'info',
+    title: '言官密奏阁臣专擅',
+    urgent: true,
+  },
+  {
+    id: 'usurpation_escalation',
+    category: 'info',
+    title: '政权旁落言官噤声急警',
+    urgent: true,
+  },
+  {
+    id: 'usurpation_critical',
+    category: 'info',
+    title: '权臣结党逼宫危警',
+    urgent: true,
+  },
+  {
+    id: 'bankruptcy_emergency_report',
+    category: 'info',
+    title: '户部急报国库告罄',
+    urgent: true,
+  },
 ];
 
 export const MEMORIAL_TEMPLATES: Record<string, MemorialTemplate> = Object.fromEntries(

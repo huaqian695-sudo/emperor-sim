@@ -11,12 +11,15 @@ import {
 import { runStrategySimulation, type StrategyName } from '../../../scripts/headless-sim.js';
 
 describe('Simulation Invariants (Invariants 3, 4, 6)', () => {
-  it('Invariant 3: 20-year runs across all 4 strategies remain finite and bounded', () => {
+  it('Invariant 3: 20-year runs across all 7 strategies remain finite and bounded', () => {
     const strategies: StrategyName[] = [
       'AlwaysAcceptCabinet',
       'HeavyTaxer',
       'WuWeiPassive',
       'AggressiveReformer',
+      'PrudentEmperor',
+      'CentralizerSpymaster',
+      'OpportunistTaxSqueezer',
     ];
 
     for (const strategy of strategies) {
@@ -79,6 +82,47 @@ describe('Simulation Invariants (Invariants 3, 4, 6)', () => {
     });
     expect(res.ok).toBe(false);
     expect(res.errorCode).toBe('BUDGET_EXCEEDS_INCOME');
+  });
+
+  it('allows emergency all-zero austerity budget when fixed expenses exceed income', () => {
+    let state = createInitialState('peaceful_succession', { seed: 9 });
+    state = step(state, { type: 'NEW_YEAR_ACK_SETTLEMENT' }).nextState;
+    state = step(state, {
+      type: 'NEW_YEAR_FORM_CABINET',
+      chiefId: 'off_personnel_1',
+      secretaryIds: ['off_revenue_1', 'off_rites_1', 'off_war_1'],
+    }).nextState;
+
+    // Simulate severe fiscal shock where fixed expenses > projected income
+    state.fiscal.fixedExpensesAnnual.salaries = 900;
+    const zeroTiers = {
+      militaryPay: 0 as BudgetTier,
+      publicWorks: 0 as BudgetTier,
+      reliefReserve: 0 as BudgetTier,
+      secretPolice: 0 as BudgetTier,
+      palaceUpkeep: 0 as BudgetTier,
+    };
+
+    // Non-zero tier still rejected
+    const badRes = step(state, {
+      type: 'NEW_YEAR_SET_BUDGET_AND_TAX',
+      decision: 'modify',
+      budgetTiers: { ...zeroTiers, palaceUpkeep: 1 as BudgetTier },
+      taxRate: 0.1,
+    });
+    expect(badRes.ok).toBe(false);
+    expect(badRes.errorCode).toBe('BUDGET_EXCEEDS_INCOME');
+
+    // All-zero austerity passes without soft-locking and records bankruptcy gap
+    const okRes = step(state, {
+      type: 'NEW_YEAR_SET_BUDGET_AND_TAX',
+      decision: 'modify',
+      budgetTiers: zeroTiers,
+      taxRate: 0.1,
+    });
+    expect(okRes.ok).toBe(true);
+    expect(okRes.nextState.newYearCourt.pendingStep).toBeNull();
+    expect(okRes.nextState.fiscal.pendingBankruptcyGap).toBeGreaterThan(0);
   });
 
   it('Invariant 6: Official objects and Zod schema strictly forbid ambition field', () => {

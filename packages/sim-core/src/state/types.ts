@@ -12,6 +12,12 @@ export type MinistryId =
 export type DifficultyId = 'mild' | 'standard' | 'hardcore';
 export type IntentToken = 'appease' | 'pressure' | 'promise' | 'probe' | 'reason';
 export type BudgetTier = 0 | 1 | 2 | 3 | 4;
+export type BankruptcyPoisonId =
+  | 'merchant_loan'
+  | 'sell_offices'
+  | 'extra_levy'
+  | 'arrears_pay'
+  | 'sell_palace_assets';
 export type BudgetLineKey =
   | 'militaryPay'
   | 'publicWorks'
@@ -138,6 +144,9 @@ export interface GameState {
     forcedDecreesTotal: number;
     overdraftApTotal: number;
     monthlyCourtsHeld: number;
+    activeGovernanceActionsThisYear: number;
+    maxUsurpationStage: number;
+    bankruptcyResolutionsTotal: number;
     nextIdCounter: number;
   };
 
@@ -250,6 +259,9 @@ export interface CabinetState {
   grandSecretaryIds: string[];
   approval: number;
   lastReshuffledYear: number;
+  chiefTenureYears: number;
+  /** 内部架空累积度（0..100），不直接作为进度条暴露给玩家 */
+  entrenchment: number;
 }
 
 export interface Faction {
@@ -321,6 +333,10 @@ export interface FiscalState {
   reliefReserveRemaining: number;
   unexplainedShortfallLastYear: number;
   pendingBankruptcyGap: number;
+  debtAnnualService: number;
+  debtYearsRemaining: number;
+  palaceAssetsSoldThisYear: number;
+  merchantLoansCount: number;
   /** 仅用于年末决算拆分，不直接展示在预算界面 */
   lastAnnualCollectionLoss: number;
   lastAnnualExpenseInflation: number;
@@ -527,7 +543,8 @@ export type GameCommand =
       type: 'APPOINT_OFFICIAL';
       officialId: string;
       targetPost: OfficialPost;
-    };
+    }
+  | { type: 'RESOLVE_BANKRUPTCY'; poison: BankruptcyPoisonId };
 
 export interface DomainEvent {
   type: string;

@@ -12,6 +12,10 @@ import {
   type SocialClass,
 } from '../state/types.js';
 import { sumModifiersForTarget } from '../state/modifiers.js';
+import {
+  getUsurpationStage,
+  hasChiefBlackmailIntel,
+} from '../crises/chain-usurpation.js';
 import { clamp } from '../economy/market.js';
 import { computeNationalClassLivingStandard } from '../economy/living-standard.js';
 import { computeProjectedFiscal, validateAnnualBudget } from '../economy/fiscal.js';
@@ -142,6 +146,13 @@ export function computeImperialPowerYieldAndCap(state: Readonly<GameState>): {
     yieldPerXun *= SIM_CONSTANTS.IMPERIAL_POWER.regencyYieldMultiplier;
   }
 
+  const usurpStage = getUsurpationStage(state);
+  if (usurpStage >= 3) {
+    yieldPerXun *= SIM_CONSTANTS.CRISIS_CHAIN_4.stage3IpYieldMult;
+  } else if (usurpStage === 2) {
+    yieldPerXun *= SIM_CONSTANTS.CRISIS_CHAIN_4.stage2IpYieldMult;
+  }
+
   return {
     cap,
     yieldPerXun: Math.round(yieldPerXun * 10) / 10,
@@ -154,23 +165,32 @@ export function applyImperialPowerTick(state: GameState): void {
   state.imperialPower.cap = cap;
   state.imperialPower.lastYield = yieldPerXun;
 
+  const usurpStage = getUsurpationStage(state);
   const total = state.imperialPower.current + yieldPerXun;
   if (total > cap) {
     const overflow = total - cap;
     state.imperialPower.current = cap;
-    state.imperialPower.wuweiScore = Math.min(
-      SIM_CONSTANTS.IMPERIAL_POWER.wuweiMaxScore,
-      Math.round((state.imperialPower.wuweiScore + overflow) * 10) / 10
-    );
+    // 架空危机期间（stage >= 1），溢出不再转入垂拱之治
+    if (usurpStage === 0) {
+      state.imperialPower.wuweiScore = Math.min(
+        SIM_CONSTANTS.IMPERIAL_POWER.wuweiMaxScore,
+        Math.round((state.imperialPower.wuweiScore + overflow) * 10) / 10
+      );
+    }
   } else {
     state.imperialPower.current = Math.round(total * 10) / 10;
   }
 
-  // 「垂拱之治」被动增益：全朝忠诚缓升
+  // 「垂拱之治」被动增益：全朝忠诚缓升（上限 86，避免顶死 100）
   if (state.imperialPower.wuweiScore >= SIM_CONSTANTS.IMPERIAL_POWER.wuweiLoyaltyGainThreshold) {
+    const ratio = state.imperialPower.wuweiScore / SIM_CONSTANTS.IMPERIAL_POWER.wuweiMaxScore;
+    const gain = 0.02 + ratio * 0.04;
     for (const off of Object.values(state.officials)) {
-      if (off.status === 'active') {
-        off.hiddenStats.loyalty = clamp(off.hiddenStats.loyalty + 0.2, 5, 100);
+      if (off.status === 'active' && off.hiddenStats.loyalty < 86) {
+        off.hiddenStats.loyalty = Math.min(
+          86,
+          Math.round((off.hiddenStats.loyalty + gain) * 100) / 100
+        );
       }
     }
   }
@@ -225,13 +245,16 @@ export function computeCabinetDraft(
   const highAdmin = stats.admin >= 72;
   const highLoyalty = stats.loyalty >= 68;
 
-  const qualityTag: AgendaItem['cabinetDraft']['qualityTag'] = highAdmin
-    ? highLoyalty
-      ? 'optimal'
-      : 'biased'
-    : highLoyalty
-      ? 'conservative'
-      : 'sloppy';
+  const qualityTag: AgendaItem['cabinetDraft']['qualityTag'] =
+    getUsurpationStage(state) >= 2
+      ? 'biased'
+      : highAdmin
+        ? highLoyalty
+          ? 'optimal'
+          : 'biased'
+        : highLoyalty
+          ? 'conservative'
+          : 'sloppy';
 
   const options = tpl?.options ?? [{ optionId: 'default', label: '照议推行', numericLevel: 1 }];
   let picked = options[0]!;
@@ -241,7 +264,8 @@ export function computeCabinetDraft(
     } else if (qualityTag === 'biased') {
       picked =
         agenda.templateId === 'rectify_corruption_audit' ||
-        agenda.templateId === 'provincial_tax_exemption'
+        agenda.templateId === 'provincial_tax_exemption' ||
+        agenda.templateId === 'dismiss_senior_official'
           ? options[0]!
           : options[options.length - 1]!;
     } else if (qualityTag === 'conservative') {
@@ -262,16 +286,19 @@ export function generateCabinetBudgetDraft(state: Readonly<GameState>): CabinetB
   const stats = getCabinetWeightedStats(state);
   const highAdmin = stats.admin >= 72;
   const highLoyalty = stats.loyalty >= 68;
-  const qualityTag: CabinetBudgetDraft['qualityTag'] = highAdmin
-    ? highLoyalty
-      ? 'optimal'
-      : 'biased'
-    : highLoyalty
-      ? 'conservative'
-      : 'sloppy';
+  const qualityTag: CabinetBudgetDraft['qualityTag'] =
+    getUsurpationStage(state) >= 2
+      ? 'biased'
+      : highAdmin
+        ? highLoyalty
+          ? 'optimal'
+          : 'biased'
+        : highLoyalty
+          ? 'conservative'
+          : 'sloppy';
 
   // Start from current taxRate & balanced tiers
-  const taxRate = clamp(
+  let taxRate = clamp(
     state.fiscal.taxRate,
     SIM_CONSTANTS.TAX_RATE.min,
     SIM_CONSTANTS.TAX_RATE.max
@@ -314,6 +341,16 @@ export function generateCabinetBudgetDraft(state: Readonly<GameState>): CabinetB
     safety += 1;
   }
 
+  // 若五项皆归零仍不敷固定开销，内阁票拟尝试逐步上调税率以凑足合法预算
+  while (taxRate < SIM_CONSTANTS.TAX_RATE.max) {
+    const { projectedIncome, projectedExpense } = computeProjectedFiscal(state, taxRate, budgetTiers);
+    if (validateAnnualBudget(projectedIncome, projectedExpense)) break;
+    taxRate = Math.min(
+      SIM_CONSTANTS.TAX_RATE.max,
+      Math.round((taxRate + SIM_CONSTANTS.TAX_RATE.step) * 100) / 100
+    );
+  }
+
   // If still generous headroom and high-admin optimal cabinet, bump relief or works by 1
   if (qualityTag === 'optimal') {
     const candidate: Record<BudgetLineKey, BudgetTier> = {
@@ -350,16 +387,24 @@ export function computeResolutionIpCost(
   const stats = getCabinetWeightedStats(state);
   const approvalRelief = (state.cabinet.approval - 60) * 0.1;
 
+  const usurpStage = getUsurpationStage(state);
+  const usurpMult =
+    usurpStage >= 3
+      ? SIM_CONSTANTS.CRISIS_CHAIN_4.stage3ForceCostMult
+      : usurpStage === 2
+        ? SIM_CONSTANTS.CRISIS_CHAIN_4.stage2ForceCostMult
+        : 1;
+
   if (resolution === 'modify') {
     const levelDiff = Math.abs((modifiedLevel ?? agenda.cabinetDraft.numericLevel) - agenda.cabinetDraft.numericLevel);
     const base = tpl?.baseIpCostOnModify ?? 8;
-    return Math.max(3, Math.round(base + levelDiff * 4 - approvalRelief));
+    return Math.max(3, Math.round((base + levelDiff * 4 - approvalRelief) * usurpMult));
   }
 
   // veto
   const base = tpl?.baseIpCostOnVeto ?? 18;
   const disloyaltyFriction = Math.max(0, (70 - stats.loyalty) * 0.25);
-  return Math.max(6, Math.round(base + disloyaltyFriction - approvalRelief));
+  return Math.max(6, Math.round((base + disloyaltyFriction - approvalRelief) * usurpMult));
 }
 
 export function computeProposalOppositionIp(
@@ -382,7 +427,26 @@ export function computeProposalOppositionIp(
     extra += 10;
   }
 
-  return Math.max(4, Math.round(base + extra));
+  const usurpStage = getUsurpationStage(state);
+  const usurpMult =
+    usurpStage >= 3
+      ? SIM_CONSTANTS.CRISIS_CHAIN_4.stage3ForceCostMult
+      : usurpStage === 2
+        ? SIM_CONSTANTS.CRISIS_CHAIN_4.stage2ForceCostMult
+        : 1;
+
+  let total = (base + extra) * usurpMult;
+  // 若已用东厂查得权臣首辅把柄，罢免权臣扣点减半
+  if (
+    templateId === 'propose_dismiss_official' &&
+    targetId &&
+    targetId === state.cabinet.chiefGrandSecretaryId &&
+    hasChiefBlackmailIntel(state, targetId)
+  ) {
+    total = Math.ceil(total / 2);
+  }
+
+  return Math.max(4, Math.round(total));
 }
 
 export function validateCabinetSelection(

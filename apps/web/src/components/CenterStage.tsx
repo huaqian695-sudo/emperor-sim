@@ -18,6 +18,7 @@ import {
 } from '@emperor-sim/sim-core';
 import { NewYearCourt } from './NewYearCourt.js';
 import { PreviewBadge } from './PreviewBadge.js';
+import { BankruptcyModalCard } from './BankruptcyModalCard.js';
 
 interface Props {
   state: GameState;
@@ -64,6 +65,11 @@ export function CenterStage({ state, dispatch }: Props) {
 
   return (
     <main className="panel">
+      {state.fiscal.pendingBankruptcyGap > 0 && state.newYearCourt.pendingStep === null && (
+        <div style={{ marginBottom: 12 }}>
+          <BankruptcyModalCard state={state} dispatch={dispatch} />
+        </div>
+      )}
       <div className="stage-tabs">
         <button
           className={`stage-tab ${activeTab === 'memorials' ? 'active' : ''}`}

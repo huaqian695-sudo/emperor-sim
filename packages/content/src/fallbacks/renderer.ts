@@ -45,6 +45,14 @@ export function renderMemorialFallback(input: RenderMemorialInput): string {
       return `${senderTitle}${senderName}参奏：臣风闻${params.targetName ?? '某员'}操守不谨、虚耗国帑，请陛下交廷议清查惩处，以儆效尤！`;
     case 'request_garrison_funding':
       return `${senderTitle}${senderName}谨请：${prov}防务日重，营伍修缮亟需协饷，恳请朝议增拨银两以壮军威。`;
+    case 'censor_usurpation_warning':
+      return `${senderTitle}${senderName}密奏：近年${params.chiefName ?? '首辅'}久任中枢、票拟渐专，朝中言官已颇有忌惮。伏乞陛下亲理庶政、派厂卫察访，免致大权旁落！`;
+    case 'usurpation_escalation':
+      return `${senderTitle}${senderName}冒险急呈：${params.chiefName ?? '权臣'}羽翼已成，政出私门，弹章多被留中，言官渐渐噤声！再不整肃清廉或撤换首辅，恐成架空之势！`;
+    case 'usurpation_critical':
+      return `${senderTitle}${senderName}泣血秘报：${params.chiefName ?? '权臣'}结党逼宫，内外勾连，御案屡遭封杀，政令几不出紫禁城！恳请陛下立刻借东厂实据拿下权臣，挽救社稷！`;
+    case 'bankruptcy_emergency_report':
+      return `户部急报：国库现银已然告罄，尚有亏空 ${params.gap ?? 0} 万两待平！伏乞陛下立决应急之策（举商债、开捐纳、加三饷、欠俸饷或卖内帑），以防朝廷瘫痪。`;
     default:
       return `${senderTitle}${senderName}谨具奏章，陈说${prov}近况，伏乞圣览。`;
   }

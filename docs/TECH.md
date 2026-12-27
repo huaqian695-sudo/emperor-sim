@@ -1,6 +1,6 @@
 # 《御极录》技术架构与数据模型规格（TECH）
 
-> **状态**：基线定案（对应 [GDD.md](./GDD.md) `v0.9`，历次变更见 [CHANGELOG.md](./CHANGELOG.md)）  
+> **状态**：`P0` 与阶段 `1.1` 已实现并验证（对应 [GDD.md](./GDD.md) `v0.9` / `schemaVersion: 2`，历次变更见 [CHANGELOG.md](./CHANGELOG.md)）  
 > **更新日期**：2026-12-27  
 > **目标**：为 `P0`（无 AI 纯模板版 + 无头数值试跑）至 `P1b` 提供可直接开工的工程边界、状态机管线、`GameState` 类型骨架与安全护栏。
 
@@ -187,6 +187,12 @@ export type MinistryId = 'personnel' | 'revenue' | 'rites' | 'war' | 'justice' |
 export type DifficultyId = 'mild' | 'standard' | 'hardcore';
 export type IntentToken = 'appease' | 'pressure' | 'promise' | 'probe' | 'reason';
 export type BudgetTier = 0 | 1 | 2 | 3 | 4;
+export type BankruptcyPoisonId =
+  | 'merchant_loan'
+  | 'sell_offices'
+  | 'extra_levy'
+  | 'arrears_pay'
+  | 'sell_palace_assets';
 export type BudgetLineKey =
   | 'militaryPay'
   | 'publicWorks'
@@ -336,20 +342,26 @@ export interface CabinetState {
   grandSecretaryIds: string[]; // 其余 3 位大学士（各 +10%，合占 50%，每部最多 1 人）
   approval: number; // 内阁拥戴度（决定皇权点数上限）
   lastReshuffledYear: number;
+  chiefTenureYears: number; // 现任首辅连任年数
+  entrenchment: number; // 内部架空累积度（0..100，驱动危机链四，不以原始进度条暴露）
 }
 
 export interface FiscalState {
   taxRate: number; // 全国统一常规税率（年初定）
   fixedExpensesAnnual: { salaries: number; nobleStipends: number };
   budgetTiers: Record<BudgetLineKey, BudgetTier>; // 五项档位，内阁票拟 + 皇帝裁决
-  projectedAnnualIncome: number; // 账面预计（不剧透清廉度）
-  projectedAnnualExpense: number;
+  projectedAnnualIncome: number; // 账面预计（不剧透清廉度；年度口径按免税剩余旬折算）
+  projectedAnnualExpense: number; // 含固定开销 + 商帮年付本息 + 五档预算
   actualIncomeYtd: number; // 已扣征收端火耗损耗
   actualRoutineExpenseYtd: number; // 已含支出端虚报膨胀
   emergencyExpenseYtd: number; // 本年突发支出单列
   reliefReserveRemaining: number; // 赈灾预备金余量（年末回入国库）
   unexplainedShortfallLastYear: number; // 上年决算「不明亏空」
-  pendingBankruptcyGap: number; // > 0 时触发强制平账五毒药
+  pendingBankruptcyGap: number; // > 0 时强制进入平账五毒药门禁（支持新年大朝会期间优先平账）
+  debtAnnualService: number; // 商帮举债年度本息
+  debtYearsRemaining: number; // 商帮举债剩余年限
+  palaceAssetsSoldThisYear: number; // 本年变卖内帑次数（上限 2）
+  merchantLoansCount: number; // 累计商帮举债次数（>=2 解锁商籍科考）
 }
 
 export interface CommodityMarket {
@@ -556,23 +568,28 @@ export interface SaveEnvelope {
 }
 ```
 
-- **顺序迁移链**：`migrations: Record<number, (prev: unknown) => unknown>`（`v -> v + 1`）。读档发现 `envelope.schemaVersion < CURRENT_SCHEMA_VERSION` 时，逐级执行纯函数迁移并最终用当前 Zod Schema 校验；遇到更高版本存档则拒载并提示升级前端，防止损坏数据。
+- **顺序迁移链**：当前 `CURRENT_SCHEMA_VERSION = 2`，`migrations: Record<number, (prev: unknown) => unknown>`（`v0 → v1 → v2`）。读档发现 `envelope.schemaVersion < CURRENT_SCHEMA_VERSION` 时，逐级执行纯函数迁移并最终用当前 Zod Schema 校验；遇到更高版本存档则拒载并提示升级前端，防止损坏数据。
+  - `v0 → v1`：补齐 `wuweiScore`、`directorIdleXuns`、`regency`。
+  - `v1 → v2`：补齐阶段 `1.1` 新增字段默认值（`cabinet.chiefTenureYears / entrenchment`、`fiscal.debtAnnualService / debtYearsRemaining / palaceAssetsSoldThisYear / merchantLoansCount`、`stats.activeGovernanceActionsThisYear / maxUsurpationStage / bankruptcyResolutionsTotal`）。
 - 导出 JSON 前剥离一切账号令牌与 API Key（API Key 从不属于存档封包）。
 
 ---
 
-## 九、P0 无头数值试跑与测试策略
+## 九、无头数值试跑与测试策略
 
 ### 9.1 无头试跑脚本（`scripts/headless-sim.ts`）
 
-直接 import `@emperor-sim/sim-core` 与 `@emperor-sim/content`，在 Node 下以多组固定随机种子运行 4 套基准自动策略，覆盖「承平继位」1～20 个游戏年（36～720 旬），输出 CSV / JSON 曲线：
+直接 import `@emperor-sim/sim-core` 与 `@emperor-sim/content`，在 Node 下以多组固定随机种子（`1001 / 2002 / 3003`）运行 **7 套自动策略**（4 套基准 + 3 套**仅依赖玩家已知信息**的智能策略），覆盖「承平继位」1～20 个游戏年（36～720 旬），输出汇总表与深度诊断表（支持 CSV / JSON 导出）：
 
-| 策略名 | 行为特征 | 预期观测点 |
+| 策略名 | 行为特征 | 预期观测点（阶段 1.1 基线） |
 | :--- | :--- | :--- |
-| `AlwaysAcceptCabinet` | 每次采纳票拟、从不强推 | 财政与民心是否平稳，是否因不作为逐步被阶层利益蚕食 |
-| `HeavyTaxer` | 逐年上调常规税率至高位 | 是否可稳定复现粮价飙升 → 民变预警 → 链一爆发与断代 |
-| `WuWeiPassive` | 尽量节省皇权点数与少开常朝 | 「垂拱之治」增益是否可见，议题积压时是否触发休朝代批倾斜 |
-| `AggressiveReformer` | 频繁否决票拟、强推与透支精力 | 皇权点数与皇帝健康损耗曲线是否形成真实制约 |
+| `AlwaysAcceptCabinet` | 每次采纳票拟、不查案、不换相 | 约第 10 年被架空触发 `official_rebellion` |
+| `HeavyTaxer` | 逐年上调常规税率且搁置赈灾 | 约第 3 年粮价飙升 → 民变爆发断代 |
+| `WuWeiPassive` | 长期休朝、仅放任内阁代批 | 约第 6 年（快于橡皮图章）被架空断代 |
+| `AggressiveReformer` | 强塞异阶层内阁、频繁强推与透支精力 | 皇权上限被压制，约第 13～17 年折寿绝嗣 |
+| `PrudentEmperor` | 仅凭东厂情报/观感组阁、控预算安全垫、及时拆弹与体察 | 满 20 年，架空峰值 0，达成 3/3 阶段目标 |
+| `CentralizerSpymaster` | 盯防督抚、适度上调起运比例、主动查贪 | 满 20 年，无破产且均廉高，高起运磨损督抚忠诚 |
+| `OpportunistTaxSqueezer` | 高压加赋并用救灾与五毒药硬扛 | 大量触发平账毒药，吏治崩溃与高粮价反噬 |
 
 ### 9.2 Vitest 必备不变量测试
 

@@ -1,4 +1,4 @@
-import { SIM_CONSTANTS } from '@emperor-sim/content';
+import { SIM_CONSTANTS, renderMemorialFallback } from '@emperor-sim/content';
 import {
   BUDGET_LINE_KEYS,
   type BudgetLineKey,
@@ -7,7 +7,8 @@ import {
   type GameState,
   type MinistryId,
 } from '../state/types.js';
-import { sumModifiersForTarget } from '../state/modifiers.js';
+import { nextId, sumModifiersForTarget } from '../state/modifiers.js';
+import { computeMinistryBonus } from '../politics/cabinet.js';
 import { clamp, getProvinceTotalPopulation } from './market.js';
 
 export function getBudgetTierCost(key: BudgetLineKey, tier: BudgetTier): number {
@@ -47,7 +48,9 @@ export function computeCollectionLossRate(state: Readonly<GameState>): number {
   const integrity = getRevenueIntegrityFactor(state);
   const raw =
     SIM_CONSTANTS.CORRUPTION.baseCollectionLoss +
-    ((100 - integrity) / 100) * SIM_CONSTANTS.CORRUPTION.maxCollectionLossRate;
+    ((100 - integrity) / 100) * SIM_CONSTANTS.CORRUPTION.maxCollectionLossRate -
+    computeMinistryBonus(state, 'revenue') * 0.12 -
+    computeMinistryBonus(state, 'censorate') * 0.1;
   return clamp(raw, 0.01, 0.3);
 }
 
@@ -55,7 +58,9 @@ export function computeExpenseInflationRate(state: Readonly<GameState>): number 
   const integrity = getExpenseIntegrityFactor(state);
   const raw =
     SIM_CONSTANTS.CORRUPTION.baseExpenseInflation +
-    ((100 - integrity) / 100) * SIM_CONSTANTS.CORRUPTION.maxExpenseInflationRate;
+    ((100 - integrity) / 100) * SIM_CONSTANTS.CORRUPTION.maxExpenseInflationRate -
+    computeMinistryBonus(state, 'censorate') * 0.12 -
+    computeMinistryBonus(state, 'works') * 0.06;
   return clamp(raw, 0.01, 0.32);
 }
 
@@ -66,16 +71,24 @@ export function computeProjectedFiscal(
   state: Readonly<GameState>,
   taxRate: number,
   budgetTiers: Record<BudgetLineKey, BudgetTier>,
-  remittanceOverrides?: Record<string, number>
+  remittanceOverrides?: Record<string, number>,
+  mode: 'annual_projection' | 'current_xun' = 'annual_projection'
 ): { projectedIncome: number; projectedExpense: number } {
   const approvalMult = 0.92 + (state.cabinet.approval / 100) * 0.16;
+  const revBonusMult = 1 + computeMinistryBonus(state, 'revenue') * 0.2;
   const fiscalMod = sumModifiersForTarget(state, { kind: 'fiscal_income' });
 
   let income = 0;
   for (const prov of Object.values(state.provinces)) {
-    const exempted =
-      prov.taxExemptionUntilTurn !== null && prov.taxExemptionUntilTurn > state.calendar.turnIndex;
-    const effTax = exempted ? 0 : taxRate;
+    let effTax = taxRate;
+    if (prov.taxExemptionUntilTurn !== null && prov.taxExemptionUntilTurn > state.calendar.turnIndex) {
+      if (mode === 'annual_projection') {
+        const exemptFrac = clamp((prov.taxExemptionUntilTurn - state.calendar.turnIndex) / 36, 0, 1);
+        effTax = taxRate * (1 - exemptFrac);
+      } else {
+        effTax = 0;
+      }
+    }
     const totalPop = getProvinceTotalPopulation(prov);
     const otherPop = totalPop - prov.populationByClass.tenant;
     const rem =
@@ -105,10 +118,15 @@ export function computeProjectedFiscal(
     income += (agTax + otherTax + commerce) * rem * moraleFactor;
   }
 
-  const projectedIncome = Math.max(0, Math.round((income * approvalMult + fiscalMod) * 10) / 10);
+  const projectedIncome = Math.max(
+    0,
+    Math.round((income * approvalMult * revBonusMult + fiscalMod) * 10) / 10
+  );
 
   let projectedExpense =
-    state.fiscal.fixedExpensesAnnual.salaries + state.fiscal.fixedExpensesAnnual.nobleStipends;
+    state.fiscal.fixedExpensesAnnual.salaries +
+    state.fiscal.fixedExpensesAnnual.nobleStipends +
+    (state.fiscal.debtYearsRemaining > 0 ? state.fiscal.debtAnnualService : 0);
   for (const key of BUDGET_LINE_KEYS) {
     projectedExpense += getBudgetTierCost(key, budgetTiers[key]);
   }
@@ -128,7 +146,9 @@ export function accrueXunFiscal(state: GameState): void {
   const { projectedIncome, projectedExpense } = computeProjectedFiscal(
     state,
     state.fiscal.taxRate,
-    state.fiscal.budgetTiers
+    state.fiscal.budgetTiers,
+    undefined,
+    'current_xun'
   );
   state.fiscal.projectedAnnualIncome = projectedIncome;
   state.fiscal.projectedAnnualExpense = projectedExpense;
@@ -209,7 +229,13 @@ export function runAnnualFiscalSettlement(state: GameState): FiscalSettlementRep
   const reliefReturned = Math.round(state.fiscal.reliefReserveRemaining * 10) / 10;
   const treasuryBefore = Math.round(state.treasury * 10) / 10;
   const routineNetBalance = Math.round((actualIncome - actualRoutineExpense) * 10) / 10;
-  const netBalance = Math.round((actualIncome - actualRoutineExpense - emergencyExpense) * 10) / 10;
+  const reliefBudget = getBudgetTierCost('reliefReserve', state.fiscal.budgetTiers.reliefReserve);
+  const emergencyPaidFromRelief = Math.max(0, reliefBudget - reliefReturned);
+  const emergencyPaidFromTreasury = Math.max(0, emergencyExpense - emergencyPaidFromRelief);
+  const netBalance =
+    Math.round(
+      (actualIncome - actualRoutineExpense + reliefReturned - emergencyPaidFromTreasury) * 10
+    ) / 10;
 
   // Note: emergencyExpense paid from treasury was already deducted during the year,
   // and emergencyExpense paid from reliefReserve already reduced reliefReturned.
@@ -241,6 +267,16 @@ export function runAnnualFiscalSettlement(state: GameState): FiscalSettlementRep
     state.stats.consecutiveNoAbsentYears = 0;
   }
   state.stats.absentMonthsThisYear = 0;
+  state.stats.activeGovernanceActionsThisYear = 0;
+
+  // 推进商帮举债年限
+  if (state.fiscal.debtYearsRemaining > 0) {
+    state.fiscal.debtYearsRemaining -= 1;
+    if (state.fiscal.debtYearsRemaining === 0) {
+      state.fiscal.debtAnnualService = 0;
+    }
+  }
+  state.fiscal.palaceAssetsSoldThisYear = 0;
 
   // Reset YTD accumulators for the new year
   state.fiscal.actualIncomeYtd = 0;
@@ -253,23 +289,49 @@ export function runAnnualFiscalSettlement(state: GameState): FiscalSettlementRep
   state.fiscal.lastAnnualCollectionLoss = 0;
   state.fiscal.lastAnnualExpenseInflation = 0;
 
-  // Trigger bankruptcy crisis tracking (Chain 3 minimal P0 hook)
+  // 危机链三：若出现破产缺口，保留 pendingBankruptcyGap 强制进入「五毒药」平账
   const c3 = state.crises.find((c) => c.id === 'chain_bankruptcy');
   if (c3) {
-    if (bankruptcyGap > 0) {
-      c3.stage = Math.min(3, c3.stage + 1);
+    if (state.fiscal.pendingBankruptcyGap > 0) {
+      c3.stage = Math.min(3, Math.max(1, c3.stage + 1));
       c3.lastEscalatedTurn = state.calendar.turnIndex;
       if (c3.startedTurn === null) c3.startedTurn = state.calendar.turnIndex;
-      // Mild P0 austerity shock so treasury never stays negative
-      for (const off of Object.values(state.officials)) {
-        if (off.status === 'active') {
-          off.hiddenStats.loyalty = clamp(off.hiddenStats.loyalty - 3, 5, 100);
-          off.hiddenStats.integrity = clamp(off.hiddenStats.integrity - 2, 5, 100);
-        }
-      }
-      state.fiscal.pendingBankruptcyGap = 0;
+      const rev = Object.values(state.officials).find(
+        (o) => o.status === 'active' && o.post.kind === 'ministry' && o.post.ministry === 'revenue'
+      );
+      const params = { gap: state.fiscal.pendingBankruptcyGap.toFixed(0) };
+      state.memorials.push({
+        id: nextId(state, 'mem'),
+        templateId: 'bankruptcy_emergency_report',
+        category: 'info',
+        senderId: rev?.id ?? 'off_revenue_1',
+        createdTurn: state.calendar.turnIndex,
+        params,
+        status: 'unread',
+        renderedText: renderMemorialFallback({
+          templateId: 'bankruptcy_emergency_report',
+          senderName: rev?.name ?? '户部',
+          senderTitle: '户部',
+          params,
+        }),
+      });
     } else if (c3.stage > 0 && netBalance > 0) {
       c3.stage = Math.max(0, c3.stage - 1);
+    }
+  }
+
+  // 吏治渐弛：每年清廉度自然缓降（都察院入阁可大幅减缓）
+  const censorBonus = computeMinistryBonus(state, 'censorate');
+  const integrityDrift = 1.4 * (1 - censorBonus * 1.5);
+  if (integrityDrift > 0) {
+    for (const off of Object.values(state.officials)) {
+      if (off.status === 'active' && off.hiddenStats.integrity > 35) {
+        off.hiddenStats.integrity = clamp(
+          Math.round((off.hiddenStats.integrity - integrityDrift) * 10) / 10,
+          35,
+          100
+        );
+      }
     }
   }
 
