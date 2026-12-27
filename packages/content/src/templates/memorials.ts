@@ -119,6 +119,24 @@ const RAW_MEMORIAL_TEMPLATES: MemorialTemplate[] = [
     title: '言官谏阻微服出宫折',
     urgent: false,
   },
+  {
+    id: 'governor_expansion_warning',
+    category: 'info',
+    title: '密报督抚拥兵异动折',
+    urgent: true,
+  },
+  {
+    id: 'governor_defiance_excuse',
+    category: 'info',
+    title: '督抚托病抗旨推辞折',
+    urgent: true,
+  },
+  {
+    id: 'governor_rebellion_alert',
+    category: 'info',
+    title: '藩镇传檄清君侧急报',
+    urgent: true,
+  },
 ];
 
 export const MEMORIAL_TEMPLATES: Record<string, MemorialTemplate> = Object.fromEntries(

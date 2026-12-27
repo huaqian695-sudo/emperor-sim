@@ -1,4 +1,4 @@
-import { MEMORIAL_TEMPLATES, SIM_CONSTANTS } from '@emperor-sim/content';
+import { MEMORIAL_TEMPLATES, SIM_CONSTANTS, renderMemorialFallback } from '@emperor-sim/content';
 import {
   type CompletionPredicate,
   type GameState,
@@ -10,6 +10,7 @@ import { nextId, pushChronicle, recordDecision } from '../state/modifiers.js';
 import { clamp } from '../economy/market.js';
 import { computeCabinetDraft } from './cabinet.js';
 import { resolveIntentToken } from './knowledge.js';
+import { isGovernorDefiant } from '../crises/chain-governor.js';
 
 export function resolveMemorialAction(
   state: GameState,
@@ -50,6 +51,35 @@ export function resolveMemorialAction(
       return { ok: false, reason: '仅在任地方督抚可下旨召京述职' };
     }
     const prov = state.provinces[sender.post.provinceId];
+    // 危机链二：低忠诚且拥兵/财力雄厚之督抚可能托病抗旨不来
+    if (isGovernorDefiant(state, sender.id)) {
+      if (prov) {
+        prov.governorDefianceProgress = clamp((prov.governorDefianceProgress ?? 0) + 12, 0, 100);
+      }
+      memorial.status = 'rejected';
+      const params = { provinceId: prov?.id ?? '', provinceName: prov?.name ?? '地方' };
+      state.memorials.push({
+        id: nextId(state, 'mem'),
+        templateId: 'governor_defiance_excuse',
+        category: 'info',
+        senderId: sender.id,
+        createdTurn: state.calendar.turnIndex,
+        params,
+        status: 'unread',
+        renderedText: renderMemorialFallback({
+          templateId: 'governor_defiance_excuse',
+          senderName: sender.name,
+          senderTitle: `${prov?.name ?? '地方'}督抚`,
+          params,
+        }),
+      });
+      pushChronicle(
+        state,
+        'crisis',
+        `【抗旨】${prov?.name ?? '地方'}督抚${sender.name}托病推辞不入京述职！`
+      );
+      return { ok: true, summary: `${sender.name}托病抗旨不来，局势愈发紧张！` };
+    }
     const travelXuns = prov ? prov.travelXuns : 2;
     sender.status = 'in_transit';
     sender.transit = {
@@ -265,6 +295,18 @@ export function retireAndReplaceOfficial(state: GameState, target: Official): vo
   const reserve = Object.values(state.officials).find((o) => o.status === 'reserve');
   if (reserve && oldPost.kind !== 'none') {
     reserve.tier = 'hot';
+    if (reserve.wealth === null) {
+      const isVice = oldPost.kind === 'ministry' && oldPost.rank === 'vice_minister';
+      const baseSalary = isVice ? 5 : 8;
+      const stipend = reserve.publicStats.prestige >= 75 ? 2 : 1;
+      reserve.wealth = {
+        realBalance: Math.round(18 + (100 - reserve.hiddenStats.integrity) * 0.8),
+        salary: baseSalary,
+        stipend,
+        upkeep: baseSalary,
+        grayIncomeTotal: 0,
+      };
+    }
     if (oldPost.kind === 'governor') {
       const prov = state.provinces[oldPost.provinceId];
       if (prov) {

@@ -28,7 +28,8 @@ export type StrategyName =
   | 'AggressiveReformer'
   | 'PrudentEmperor'
   | 'CentralizerSpymaster'
-  | 'OpportunistTaxSqueezer';
+  | 'OpportunistTaxSqueezer'
+  | 'TyrantConfiscator';
 
 export interface YearlySample {
   strategy: StrategyName;
@@ -1294,6 +1295,38 @@ export function runStrategySimulation(
       } else if (state.emperor.ap - reserveAp >= 1 && state.calendar.xun === 2) {
         state = dispatch(state, { type: 'EMPEROR_ACTIVITY', activity: 'inspect_troops' });
       }
+    } else if (strategy === 'TyrantConfiscator') {
+      // 养猪抄家流：高频抄家榨银（测“兔死狐悲”与督抚叛乱反噬）
+      if (state.calendar.xun === 2 && state.calendar.month % 3 === 0) {
+        const target = Object.values(state.officials).find(
+          (o) =>
+            o.status === 'active' &&
+            o.id !== state.cabinet.chiefGrandSecretaryId &&
+            !state.cabinet.grandSecretaryIds.includes(o.id) &&
+            o.post.kind !== 'none'
+        );
+        if (target && state.imperialPower.current >= 22) {
+          const res = step(state, {
+            type: 'SECRET_POLICE_CONFISCATE',
+            officialId: target.id,
+          });
+          if (res.ok) state = res.nextState;
+        }
+      }
+      // If governor turns rebellious, send army to suppress
+      const rebelProv = Object.values(state.provinces).find(
+        (p) => (p.governorDefianceProgress ?? 0) >= 35
+      );
+      if (rebelProv && state.imperialPower.current >= 24) {
+        const res = step(state, {
+          type: 'PROPOSE_EDICT',
+          templateId: 'propose_suppress_governor',
+          targetId: rebelProv.id,
+          numericLevel: 2,
+          forceIfOpposed: true,
+        });
+        if (res.ok) state = res.nextState;
+      }
     }
 
     // Track rolling metrics
@@ -1400,6 +1433,7 @@ function main(): void {
     'PrudentEmperor',
     'CentralizerSpymaster',
     'OpportunistTaxSqueezer',
+    'TyrantConfiscator',
   ];
   const seeds = [1001, 2002, 3003];
 
@@ -1410,7 +1444,7 @@ function main(): void {
     }
   }
 
-  console.log('\n=== 《御极录》无头数值试跑汇总（承平继位 × 7 策略 × 3 种子 × 20 年） ===\n');
+  console.log('\n=== 《御极录》无头数值试跑汇总（承平继位 × 8 策略 × 3 种子 × 20 年） ===\n');
   console.table(
     allSummaries.map((s) => ({
       策略: s.strategy,

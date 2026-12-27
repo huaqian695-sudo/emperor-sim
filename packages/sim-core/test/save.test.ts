@@ -92,6 +92,11 @@ describe('Save Envelope & Schema Migration (Invariant 7)', () => {
         directorIdleXuns: 1,
         regency: null,
         officials: {},
+        secretPolice: {
+          level: 1,
+          activeTargetIds: [],
+          pendingTrials: [],
+        },
         cabinet: {
           chiefGrandSecretaryId: 'off_personnel_1',
           grandSecretaryIds: ['off_revenue_1', 'off_rites_1', 'off_war_1'],
@@ -136,8 +141,8 @@ describe('Save Envelope & Schema Migration (Invariant 7)', () => {
     };
 
     const migrated = deserializeAndMigrateSave<GameState>(JSON.stringify(v1));
-    expect(migrated.schemaVersion).toBe(2);
-    expect(migrated.state.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.state.schemaVersion).toBe(3);
     expect(migrated.state.cabinet.chiefTenureYears).toBe(1);
     expect(migrated.state.cabinet.entrenchment).toBe(0);
     expect(migrated.state.fiscal.debtAnnualService).toBe(0);
@@ -147,6 +152,57 @@ describe('Save Envelope & Schema Migration (Invariant 7)', () => {
     expect(migrated.state.stats.activeGovernanceActionsThisYear).toBe(0);
     expect(migrated.state.stats.maxUsurpationStage).toBe(0);
     expect(migrated.state.stats.bankruptcyResolutionsTotal).toBe(0);
+    expect(migrated.state.factions).toEqual({});
+    expect(migrated.state.secretPolice.rewardCooldownUntilTurn).toEqual({});
+    expect(migrated.state.secretPolice.recentConfiscationTurns).toEqual([]);
+    expect(migrated.state.stats.confiscationsTotal).toBe(0);
+    expect(migrated.state.stats.governorRebellionsTotal).toBe(0);
+  });
+
+  it('migrates v2 saves to v3 with faction/justice/wealth defaults', () => {
+    const v2 = {
+      schemaVersion: 2,
+      savedAt: '2026-12-27T08:00:00.000Z',
+      revision: 4,
+      meta: {
+        slotId: 'm1_1',
+        dynastyName: '大昌',
+        eraName: '永昌',
+        emperorName: '沈昭',
+        year: 3,
+        month: 2,
+        xun: 1,
+        scenarioId: 'peaceful_succession',
+      },
+      state: {
+        schemaVersion: 2,
+        rngState: 555,
+        scenarioId: 'peaceful_succession',
+        calendar: { year: 3, month: 2, xun: 1, turnIndex: 75 },
+        imperialPower: { current: 60, cap: 120, lastYield: 7, wuweiScore: 20 },
+        directorIdleXuns: 0,
+        regency: null,
+        officials: {
+          off_test: {
+            id: 'off_test',
+            tier: 'hot',
+            post: { kind: 'ministry', ministry: 'revenue', rank: 'minister' },
+            wealth: null,
+          },
+        },
+        secretPolice: { level: 1, activeTargetIds: [], pendingTrials: [] },
+        stats: { nextIdCounter: 5 },
+      },
+    };
+
+    const migrated = deserializeAndMigrateSave<GameState>(JSON.stringify(v2));
+    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.state.factions).toEqual({});
+    expect(migrated.state.secretPolice.rewardCooldownUntilTurn).toEqual({});
+    expect(migrated.state.secretPolice.recentConfiscationTurns).toEqual([]);
+    expect(migrated.state.stats.confiscationsTotal).toBe(0);
+    expect(migrated.state.stats.governorRebellionsTotal).toBe(0);
+    expect(migrated.state.officials['off_test']?.wealth?.realBalance).toBe(25);
   });
 
   it('rejects newer schemaVersion and forbidden credential keys', () => {

@@ -9,6 +9,11 @@ import {
 } from '../state/types.js';
 import { nextId, sumModifiersForTarget } from '../state/modifiers.js';
 import { computeMinistryBonus } from '../politics/cabinet.js';
+import { getGovernorTaxWithholdingMultiplier } from '../crises/chain-governor.js';
+import {
+  accrueXunOfficialWealth,
+  distributeEmergencyInflationToWealth,
+} from '../politics/wealth-justice.js';
 import { clamp, getProvinceTotalPopulation } from './market.js';
 
 export function getBudgetTierCost(key: BudgetLineKey, tier: BudgetTier): number {
@@ -115,7 +120,9 @@ export function computeProjectedFiscal(
           ? 0.85
           : 0.96;
 
-    income += (agTax + otherTax + commerce) * rem * moraleFactor;
+    const withholdMult =
+      mode === 'current_xun' ? getGovernorTaxWithholdingMultiplier(state, prov.id) : 1;
+    income += (agTax + otherTax + commerce) * rem * moraleFactor * withholdMult;
   }
 
   const projectedIncome = Math.max(
@@ -162,13 +169,17 @@ export function accrueXunFiscal(state: GameState): void {
   const actualXunIncome = xunPaperIncome * (1 - collectionLossRate);
   const actualXunExpense = xunPaperExpense * (1 + expenseInflationRate);
 
+  const collectionLossXun = xunPaperIncome - actualXunIncome;
+  const expenseInflationXun = actualXunExpense - xunPaperExpense;
   state.fiscal.actualIncomeYtd = Math.round((state.fiscal.actualIncomeYtd + actualXunIncome) * 100) / 100;
   state.fiscal.actualRoutineExpenseYtd =
     Math.round((state.fiscal.actualRoutineExpenseYtd + actualXunExpense) * 100) / 100;
   state.fiscal.lastAnnualCollectionLoss =
-    Math.round((state.fiscal.lastAnnualCollectionLoss + (xunPaperIncome - actualXunIncome)) * 100) / 100;
+    Math.round((state.fiscal.lastAnnualCollectionLoss + collectionLossXun) * 100) / 100;
   state.fiscal.lastAnnualExpenseInflation =
-    Math.round((state.fiscal.lastAnnualExpenseInflation + (actualXunExpense - xunPaperExpense)) * 100) / 100;
+    Math.round((state.fiscal.lastAnnualExpenseInflation + expenseInflationXun) * 100) / 100;
+
+  accrueXunOfficialWealth(state, collectionLossXun, expenseInflationXun);
 }
 
 /**
@@ -181,6 +192,7 @@ export function spendEmergencySilver(
 ): { actualSpent: number; fromTreasury: number } {
   const inflation = computeExpenseInflationRate(state);
   const inflated = Math.round(paperSilverCost * (1 + inflation) * 10) / 10;
+  distributeEmergencyInflationToWealth(state, Math.max(0, inflated - paperSilverCost));
 
   let remaining = inflated;
   if (useReliefReserve && state.fiscal.reliefReserveRemaining > 0) {

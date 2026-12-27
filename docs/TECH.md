@@ -1,6 +1,6 @@
 # 《御极录》技术架构与数据模型规格（TECH）
 
-> **状态**：`P0` 与阶段 `1.1` 已实现并验证（对应 [GDD.md](./GDD.md) `v0.9` / `schemaVersion: 2`，历次变更见 [CHANGELOG.md](./CHANGELOG.md)）  
+> **状态**：`P0` 与阶段 `1.1～1.2` 已实现并验证（对应 [GDD.md](./GDD.md) `v0.9` / `schemaVersion: 3`，历次变更见 [CHANGELOG.md](./CHANGELOG.md)）  
 > **更新日期**：2026-12-27  
 > **目标**：为 `P0`（无 AI 纯模板版 + 无头数值试跑）至 `P1b` 提供可直接开工的工程边界、状态机管线、`GameState` 类型骨架与安全护栏。
 
@@ -193,6 +193,13 @@ export type BankruptcyPoisonId =
   | 'extra_levy'
   | 'arrears_pay'
   | 'sell_palace_assets';
+export type OfficialPunishmentSeverity =
+  | 'demote'
+  | 'dismiss'
+  | 'exile'
+  | 'confiscate'
+  | 'execute'
+  | 'purge_nine_clans';
 export type BudgetLineKey =
   | 'militaryPay'
   | 'publicWorks'
@@ -240,11 +247,13 @@ export interface GameState {
   provinces: Record<string, ProvinceState>;
   officials: Record<string, Official>; // 统一官员池（京官 + 督抚 + 储备库/致仕）
   cabinet: CabinetState;
-  factions: Record<string, Faction>; // P1b 显式古代朋党（P0/P1a 可为空）
+  factions: Record<string, Faction>; // 显式古代朋党（浙党/江南清流/关陇勋贵/晋商系等）
   secretPolice: {
     level: number;
     activeTargetIds: string[]; // 正在监视的官员 ID
     pendingTrials: PendingTrial[]; // 私罚抄家封存银两 + 等待议罪
+    rewardCooldownUntilTurn: Record<string, number>; // 私赏单人冷却截止旬
+    recentConfiscationTurns: number[]; // 近 36 旬抄家记录（兔死狐悲递增）
   };
 
   /** 玩家已知信息层（禁止与真实隐藏字段混存） */
@@ -304,6 +313,7 @@ export interface ProvinceState {
   priceShockMultiplier: Record<CommodityId, number>; // 逐旬回归 1.0
   neighborProvinceIds: string[]; // 民变传染拓扑
   rebellionLevel: number; // 0 为平稳
+  governorDefianceProgress?: number; // 0..100 督抚抗旨/谋反进度
 }
 
 /**
@@ -327,7 +337,7 @@ export interface Official {
   publicStats: { admin: number; military: number; intrigue: number; prestige: number };
   hiddenStats: { loyalty: number; integrity: number }; // 严禁直接注入 Prompt
   traitTags: string[]; // 性格标签（供意图令牌结算与表演指令转写）
-  /** 热层官员家产账本（P0/P1a 可置 null，损耗暂记财政黑洞；P1b 启用） */
+  /** 热层官员个人家产账本（冷层储备库置 null；阶段 1.2 启用，双端损耗按 75% 归入私产） */
   wealth: {
     realBalance: number;
     salary: number;
@@ -568,9 +578,10 @@ export interface SaveEnvelope {
 }
 ```
 
-- **顺序迁移链**：当前 `CURRENT_SCHEMA_VERSION = 2`，`migrations: Record<number, (prev: unknown) => unknown>`（`v0 → v1 → v2`）。读档发现 `envelope.schemaVersion < CURRENT_SCHEMA_VERSION` 时，逐级执行纯函数迁移并最终用当前 Zod Schema 校验；遇到更高版本存档则拒载并提示升级前端，防止损坏数据。
+- **顺序迁移链**：当前 `CURRENT_SCHEMA_VERSION = 3`，`migrations: Record<number, (prev: unknown) => unknown>`（`v0 → v1 → v2 → v3`）。读档发现 `envelope.schemaVersion < CURRENT_SCHEMA_VERSION` 时，逐级执行纯函数迁移并最终用当前 Zod Schema 校验；遇到更高版本存档则拒载并提示升级前端，防止损坏数据。
   - `v0 → v1`：补齐 `wuweiScore`、`directorIdleXuns`、`regency`。
   - `v1 → v2`：补齐阶段 `1.1` 新增字段默认值（`cabinet.chiefTenureYears / entrenchment`、`fiscal.debtAnnualService / debtYearsRemaining / palaceAssetsSoldThisYear / merchantLoansCount`、`stats.activeGovernanceActionsThisYear / maxUsurpationStage / bankruptcyResolutionsTotal`）。
+  - `v2 → v3`：补齐阶段 `1.2` 新增字段默认值（`factions`、`secretPolice.rewardCooldownUntilTurn / recentConfiscationTurns`、`stats.confiscationsTotal / governorRebellionsTotal` 及热层官员 `wealth` 初始账本）。
 - 导出 JSON 前剥离一切账号令牌与 API Key（API Key 从不属于存档封包）。
 
 ---
@@ -579,9 +590,9 @@ export interface SaveEnvelope {
 
 ### 9.1 无头试跑脚本（`scripts/headless-sim.ts`）
 
-直接 import `@emperor-sim/sim-core` 与 `@emperor-sim/content`，在 Node 下以多组固定随机种子（`1001 / 2002 / 3003`）运行 **7 套自动策略**（4 套基准 + 3 套**仅依赖玩家已知信息**的智能策略），覆盖「承平继位」1～20 个游戏年（36～720 旬），输出汇总表与深度诊断表（支持 CSV / JSON 导出）：
+直接 import `@emperor-sim/sim-core` 与 `@emperor-sim/content`，在 Node 下以多组固定随机种子（`1001 / 2002 / 3003`）运行 **8 套自动策略**（4 套基准 + 3 套**仅依赖玩家已知信息**的智能策略 + 1 套养猪抄家反例策略），覆盖「承平继位」1～20 个游戏年（36～720 旬），输出汇总表与深度诊断表（支持 CSV / JSON 导出）：
 
-| 策略名 | 行为特征 | 预期观测点（阶段 1.1 基线） |
+| 策略名 | 行为特征 | 预期观测点（阶段 1.2 基线） |
 | :--- | :--- | :--- |
 | `AlwaysAcceptCabinet` | 每次采纳票拟、不查案、不换相 | 约第 10 年被架空触发 `official_rebellion` |
 | `HeavyTaxer` | 逐年上调常规税率且搁置赈灾 | 约第 3 年粮价飙升 → 民变爆发断代 |
@@ -590,6 +601,7 @@ export interface SaveEnvelope {
 | `PrudentEmperor` | 仅凭东厂情报/观感组阁、控预算安全垫、及时拆弹与体察 | 满 20 年，架空峰值 0，达成 3/3 阶段目标 |
 | `CentralizerSpymaster` | 盯防督抚、适度上调起运比例、主动查贪 | 满 20 年，无破产且均廉高，高起运磨损督抚忠诚 |
 | `OpportunistTaxSqueezer` | 高压加赋并用救灾与五毒药硬扛 | 大量触发平账毒药，吏治崩溃与高粮价反噬 |
+| `TyrantConfiscator` | 高频厂卫私抄榨银（养猪抄家流） | 触发递增「兔死狐悲」，约第 13 年督抚低忠抗旨引发 `official_rebellion` 断代 |
 
 ### 9.2 Vitest 必备不变量测试
 

@@ -67,6 +67,17 @@ import {
   getReplaceChiefIpCost,
   reduceUsurpationEntrenchment,
 } from '../crises/chain-usurpation.js';
+import { advanceCrisisChainGovernor } from '../crises/chain-governor.js';
+import {
+  propagateRemittanceGrievanceToFaction,
+  runFactionAgendaProxyTick,
+  syncFactions,
+} from '../politics/factions.js';
+import {
+  executeCourtPunishment,
+  executeSecretPoliceConfiscate,
+  executeSecretPoliceReward,
+} from '../politics/wealth-justice.js';
 import { resolveBankruptcyPoison } from '../crises/chain-bankruptcy.js';
 import {
   beginEmperorNewXun,
@@ -159,12 +170,16 @@ function executeEndXunAndBeginNext(
   updateSecretPoliceIntel(state);
   evaluateTodos(state);
 
-  // 9. 事件导演节奏器 & 危机链一 & 危机链四（实质架空）
+  // 9. 事件导演节奏器 & 朋党代提 & 危机链一 / 四 / 二
   runEventDirector(state);
+  runFactionAgendaProxyTick(state);
   advanceCrisisChainFamine(state);
   if (state.gameOver !== null) return;
   advanceCrisisChainUsurpation(state);
   if (state.gameOver !== null) return;
+  advanceCrisisChainGovernor(state);
+  if (state.gameOver !== null) return;
+  syncFactions(state);
 
   pruneExpiredModifiers(state);
   updateScenarioGoals(state);
@@ -430,6 +445,7 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
             const gov = state.officials[prov.governorId];
             if (gov) {
               gov.hiddenStats.loyalty = clamp(gov.hiddenStats.loyalty - diff * 55, 5, 100);
+              propagateRemittanceGrievanceToFaction(state, gov, diff);
             }
           }
         }
@@ -689,6 +705,22 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
       if (!off || off.status === 'dead' || off.status === 'exiled' || off.status === 'retired') {
         return fail(state, ERROR_CODES.INVALID_OFFICIAL, '目标官员不可任免');
       }
+      if (command.targetPost.kind !== 'none') {
+        off.tier = 'hot';
+        if (off.wealth === null) {
+          const isVice =
+            command.targetPost.kind === 'ministry' && command.targetPost.rank === 'vice_minister';
+          const baseSalary = isVice ? 5 : 8;
+          const stipend = off.publicStats.prestige >= 75 ? 2 : 1;
+          off.wealth = {
+            realBalance: Math.round(18 + (100 - off.hiddenStats.integrity) * 0.8),
+            salary: baseSalary,
+            stipend,
+            upkeep: baseSalary,
+            grayIncomeTotal: 0,
+          };
+        }
+      }
       if (command.targetPost.kind === 'governor') {
         const prov = state.provinces[command.targetPost.provinceId];
         if (!prov) {
@@ -730,6 +762,37 @@ export function step(inputState: Readonly<GameState>, command: GameCommand): Ste
         return fail(state, res.code, res.reason);
       }
       domainEvents.push({ type: 'BANKRUPTCY_RESOLVED', summary: res.summary });
+      uiHints.push({ kind: 'warning', message: res.summary });
+      return { ok: true, nextState: state, domainEvents, uiHints };
+    }
+
+    case 'SECRET_POLICE_REWARD': {
+      const res = executeSecretPoliceReward(state, command.officialId);
+      if (!res.ok) return fail(state, res.code, res.reason);
+      domainEvents.push({ type: 'SECRET_POLICE_REWARD', summary: res.summary });
+      uiHints.push({ kind: 'success', message: res.summary });
+      return { ok: true, nextState: state, domainEvents, uiHints };
+    }
+
+    case 'SECRET_POLICE_CONFISCATE': {
+      const res = executeSecretPoliceConfiscate(state, command.officialId);
+      if (!res.ok) return fail(state, res.code, res.reason);
+      domainEvents.push({ type: 'SECRET_POLICE_CONFISCATE', summary: res.summary });
+      uiHints.push({ kind: 'warning', message: res.summary });
+      return { ok: true, nextState: state, domainEvents, uiHints };
+    }
+
+    case 'COURT_PUNISH_OFFICIAL': {
+      const res = executeCourtPunishment(
+        state,
+        command.officialId,
+        command.severity,
+        command.exemptedIds,
+        command.forceIfOpposed,
+        command.intentToken
+      );
+      if (!res.ok) return fail(state, res.code, res.reason);
+      domainEvents.push({ type: 'COURT_PUNISH_OFFICIAL', summary: res.summary });
       uiHints.push({ kind: 'warning', message: res.summary });
       return { ok: true, nextState: state, domainEvents, uiHints };
     }

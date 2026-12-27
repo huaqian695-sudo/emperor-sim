@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ERROR_CODES, type ErrorCode } from './errors.js';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 const FORBIDDEN_CREDENTIAL_KEYS = new Set([
   'apiKey',
@@ -213,6 +213,86 @@ export const migrations: Record<number, (prev: unknown) => unknown> = {
               bankruptcyResolutionsTotal:
                 typeof rawStats.bankruptcyResolutionsTotal === 'number'
                   ? rawStats.bankruptcyResolutionsTotal
+                  : 0,
+            },
+          }
+        : {}),
+    };
+    return env;
+  },
+  2: (prev: unknown) => {
+    if (prev === null || typeof prev !== 'object') {
+      throw new Error('Invalid v2 save envelope');
+    }
+    const env = structuredClone(prev) as Record<string, unknown>;
+    const rawState =
+      env.state !== null && typeof env.state === 'object'
+        ? (env.state as Record<string, unknown>)
+        : {};
+    const rawSpy =
+      rawState.secretPolice !== null && typeof rawState.secretPolice === 'object'
+        ? (rawState.secretPolice as Record<string, unknown>)
+        : {};
+    const rawStats =
+      rawState.stats !== null && typeof rawState.stats === 'object'
+        ? (rawState.stats as Record<string, unknown>)
+        : {};
+    const rawOfficials =
+      rawState.officials !== null && typeof rawState.officials === 'object'
+        ? (rawState.officials as Record<string, Record<string, unknown>>)
+        : undefined;
+
+    if (rawOfficials) {
+      for (const off of Object.values(rawOfficials)) {
+        if (off && typeof off === 'object' && off.tier === 'hot' && off.wealth === null) {
+          const post = off.post as Record<string, unknown> | undefined;
+          const isVice = post?.kind === 'ministry' && post.rank === 'vice_minister';
+          const base = isVice ? 5 : 8;
+          off.wealth = {
+            realBalance: 25,
+            salary: base,
+            stipend: 1,
+            upkeep: base,
+            grayIncomeTotal: 0,
+          };
+        }
+      }
+    }
+
+    env.schemaVersion = 3;
+    env.state = {
+      ...rawState,
+      schemaVersion: 3,
+      factions:
+        rawState.factions !== null && typeof rawState.factions === 'object'
+          ? rawState.factions
+          : {},
+      ...(rawState.secretPolice !== undefined
+        ? {
+            secretPolice: {
+              ...rawSpy,
+              rewardCooldownUntilTurn:
+                rawSpy.rewardCooldownUntilTurn !== null &&
+                typeof rawSpy.rewardCooldownUntilTurn === 'object'
+                  ? rawSpy.rewardCooldownUntilTurn
+                  : {},
+              recentConfiscationTurns: Array.isArray(rawSpy.recentConfiscationTurns)
+                ? rawSpy.recentConfiscationTurns
+                : [],
+            },
+          }
+        : {}),
+      ...(rawState.stats !== undefined
+        ? {
+            stats: {
+              ...rawStats,
+              confiscationsTotal:
+                typeof rawStats.confiscationsTotal === 'number'
+                  ? rawStats.confiscationsTotal
+                  : 0,
+              governorRebellionsTotal:
+                typeof rawStats.governorRebellionsTotal === 'number'
+                  ? rawStats.governorRebellionsTotal
                   : 0,
             },
           }

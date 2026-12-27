@@ -4,6 +4,7 @@ import {
   SIM_CONSTANTS,
   renderDebateLineFallback,
 } from '@emperor-sim/content';
+import { ERROR_CODES } from '@emperor-sim/shared';
 import {
   type AgendaItem,
   type DebateLine,
@@ -28,6 +29,9 @@ import {
   getUsurpationStage,
   reduceUsurpationEntrenchment,
 } from '../crises/chain-usurpation.js';
+import { executeSuppressGovernorRebellion } from '../crises/chain-governor.js';
+import { resolveSecretPoliceTrial } from './wealth-justice.js';
+import { propagateRemittanceGrievanceToFaction } from './factions.js';
 
 export function buildTemplateDebateLines(
   state: Readonly<GameState>,
@@ -329,6 +333,15 @@ export function executeAgendaEffect(
       return '目标官员已不在任。';
     }
 
+    case 'review_secret_police_trial': {
+      const trialId = String(agenda.params.trialId ?? '');
+      return resolveSecretPoliceTrial(state, trialId, chosenLevel >= 2);
+    }
+
+    case 'suppress_governor_rebellion': {
+      return executeSuppressGovernorRebellion(state, provId, chosenLevel, sourceDecisionId);
+    }
+
     default:
       return '议案已按旨意执行。';
   }
@@ -358,6 +371,14 @@ export function resolveAgendaCommand(
         reason: `皇权点数不足（需 ${ipCost}，现有 ${state.imperialPower.current.toFixed(0)}）`,
       };
     }
+  }
+
+  if (resolution === 'shelve' && agenda.templateId === 'review_secret_police_trial') {
+    return {
+      ok: false,
+      code: ERROR_CODES.TRIAL_PENDING,
+      reason: '厂卫议罪案不可搁置，须裁定办案正当与否',
+    };
   }
 
   // Remove from queue
@@ -550,9 +571,14 @@ export function resolveEmperorProposal(
         const gov = prov.governorId ? state.officials[prov.governorId] : undefined;
         if (gov) {
           gov.hiddenStats.loyalty = clamp(gov.hiddenStats.loyalty - diff * 40, 5, 100);
+          propagateRemittanceGrievanceToFaction(state, gov, diff);
         }
         effectText = `调整${prov.name}起运比例至 ${Math.round(prov.remittanceRate * 100)}%。`;
       }
+      break;
+    }
+    case 'propose_suppress_governor': {
+      effectText = executeSuppressGovernorRebellion(state, targetId ?? 'liaodong', level, decId);
       break;
     }
     case 'propose_anti_corruption_drive': {

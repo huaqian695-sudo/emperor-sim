@@ -11,7 +11,7 @@ import {
 import { runStrategySimulation, type StrategyName } from '../../../scripts/headless-sim.js';
 
 describe('Simulation Invariants (Invariants 3, 4, 6)', () => {
-  it('Invariant 3: 20-year runs across all 7 strategies remain finite and bounded', () => {
+  it('Invariant 3: 20-year runs across all 8 strategies remain finite and bounded', () => {
     const strategies: StrategyName[] = [
       'AlwaysAcceptCabinet',
       'HeavyTaxer',
@@ -20,6 +20,7 @@ describe('Simulation Invariants (Invariants 3, 4, 6)', () => {
       'PrudentEmperor',
       'CentralizerSpymaster',
       'OpportunistTaxSqueezer',
+      'TyrantConfiscator',
     ];
 
     for (const strategy of strategies) {

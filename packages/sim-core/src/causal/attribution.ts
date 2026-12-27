@@ -28,6 +28,8 @@ export function computeTopCausalDecisions(
     let chainDescription = rec.summary;
     if (crisisId === 'chain_cabinet_usurpation') {
       chainDescription += ' → 纵容内阁坐大 → 升级为实质架空危机';
+    } else if (crisisId === 'chain_governor_rebellion') {
+      chainDescription += ' → 督抚怨望拥兵 → 升级为藩镇抗旨谋反危机';
     } else if (crisisId === 'chain_bankruptcy') {
       chainDescription += ' → 财政入不敷出 → 触发破产平账危机';
     } else if (crisisId === 'chain_famine_revolt') {

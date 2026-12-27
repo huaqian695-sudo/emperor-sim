@@ -55,6 +55,12 @@ export function renderMemorialFallback(input: RenderMemorialInput): string {
       return `户部急报：国库现银已然告罄，尚有亏空 ${params.gap ?? 0} 万两待平！伏乞陛下立决应急之策（举商债、开捐纳、加三饷、欠俸饷或卖内帑），以防朝廷瘫痪。`;
     case 'censor_incognito_remonstrance':
       return `${senderTitle}${senderName}泣谏：陛下乃万乘之尊，微服私行市井实非社稷长策！万一宵小窥伺，天下震动。伏乞陛下慎保玉体，今后体察民隐宜遣言官厂卫分赴采风。`;
+    case 'governor_expansion_warning':
+      return `密报：${prov}督抚${params.governorName ?? '主官'}近来心生怨望且手握重兵/厚财（驻军 ${params.garrison ?? 0} 千），恐生尾大不掉之患，请陛下及早防备！`;
+    case 'governor_defiance_excuse':
+      return `${senderTitle}${senderName}托病推辞：“微臣近染沉疴，兼${prov}防务吃紧，实难奉召赴京，乞陛下宽假时日。”（抗旨不来，局势愈急！）`;
+    case 'governor_rebellion_alert':
+      return `六百里加急：${prov}督抚${params.governorName ?? '叛臣'}截留起运、传檄“清君侧”！请陛下速决招抚或发兵征讨，迟则兵临京师！`;
     default:
       return `${senderTitle}${senderName}谨具奏章，陈说${prov}近况，伏乞圣览。`;
   }

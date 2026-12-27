@@ -97,6 +97,7 @@ export function RightSidebar({ state, dispatch }: Props) {
             const intel = state.knowledge.intelByOfficialId[o.id];
             const imp = state.knowledge.impressionByOfficialId[o.id];
             const isSpied = state.secretPolice.activeTargetIds.includes(o.id);
+            const factionName = o.factionId ? state.factions[o.factionId]?.name : undefined;
             const postLabel =
               state.cabinet.chiefGrandSecretaryId === o.id
                 ? '首辅'
@@ -114,6 +115,11 @@ export function RightSidebar({ state, dispatch }: Props) {
                     <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
                       {postLabel} · {CLASS_LABELS[o.socialClass]}
                     </span>
+                    {factionName && (
+                      <span className="pill" style={{ fontSize: 10, marginLeft: 4 }}>
+                        {factionName}
+                      </span>
+                    )}
                   </span>
                   {o.status === 'in_transit' && (
                     <span className="pill warning">
@@ -127,7 +133,9 @@ export function RightSidebar({ state, dispatch }: Props) {
                 <div className="stat-row" style={{ fontSize: 11 }}>
                   {intel ? (
                     <span style={{ color: 'var(--jade)' }}>
-                      东厂实据：忠{intel.loyalty} / 廉{intel.integrity}
+                      东厂：忠{intel.loyalty} / 廉{intel.integrity}
+                      {intel.wealthBalance !== null ? ` / 产${intel.wealthBalance.toFixed(0)}万` : ''}
+                      {intel.priceInflationRatio !== null ? ` / 虚${intel.priceInflationRatio}x` : ''}
                     </span>
                   ) : imp ? (
                     <span style={{ color: 'var(--amber)' }}>
@@ -137,6 +145,8 @@ export function RightSidebar({ state, dispatch }: Props) {
                   ) : (
                     <span style={{ color: 'var(--ink-muted)' }}>未查明</span>
                   )}
+                </div>
+                <div className="btn-group" style={{ gap: 4 }}>
                   {!isSpied && state.secretPolice.activeTargetIds.length < maxSlots && (
                     <button
                       style={{ padding: '1px 6px', fontSize: 10 }}
@@ -145,11 +155,38 @@ export function RightSidebar({ state, dispatch }: Props) {
                       暗查
                     </button>
                   )}
+                  <button
+                    style={{ padding: '1px 6px', fontSize: 10 }}
+                    onClick={() => dispatch({ type: 'SECRET_POLICE_REWARD', officialId: o.id })}
+                  >
+                    私赏
+                  </button>
+                  <button
+                    style={{ padding: '1px 6px', fontSize: 10 }}
+                    onClick={() => dispatch({ type: 'SECRET_POLICE_CONFISCATE', officialId: o.id })}
+                  >
+                    私抄
+                  </button>
                 </div>
               </div>
             );
           })}
         </div>
+        {state.secretPolice.pendingTrials.length > 0 && (
+          <div style={{ marginTop: 8 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--cinnabar)', marginBottom: 4 }}>
+              厂卫封存待议罪（{state.secretPolice.pendingTrials.length}）
+            </div>
+            {state.secretPolice.pendingTrials.map((tr) => {
+              const target = state.officials[tr.officialId];
+              return (
+                <div key={tr.id} className="pill warning" style={{ marginBottom: 4, display: 'block' }}>
+                  {target?.name ?? tr.officialId} · 封存 {tr.seizedSilver.toFixed(0)} 万两（待朝会复核）
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </aside>
   );

@@ -211,6 +211,39 @@ export const SIM_CONSTANTS = {
     escalationCooldownXuns: 6,
   },
 
+  /** 危机链二：督抚低忠拥兵 → 截税 → 抗旨不入京 → 谋反 */
+  CRISIS_CHAIN_2: {
+    stage1Loyalty: 52,
+    stage2Loyalty: 42,
+    stage3Loyalty: 30,
+    minGarrisonThreat: 38,
+    minBarracksThreat: 4,
+    minLocalTreasuryThreat: 90,
+    taxWithholdingRatio: 0.35,
+    rebellionEscalationPerXun: 4.5,
+    gameOverProgress: 100,
+    suppressSilverCost: 85,
+    suppressMilitaryCost: 35,
+  },
+
+  /** 热层官员家产账本与双轨奖惩 */
+  WEALTH_AND_JUSTICE: {
+    confiscationRecoveryRatio: 0.65,
+    corruptionToWealthShare: 0.75,
+    secretPoliceRewardSilver: 15,
+    secretPoliceRewardIp: 8,
+    secretPoliceRewardLoyalty: 10,
+    secretPoliceRewardCooldownXuns: 18,
+    secretPoliceConfiscateIp: 18,
+    secretPoliceTrialOverrideIp: 34,
+    secretPoliceTrialWrongPenaltyIp: 10,
+    rabbitFoxWindowXuns: 36,
+    rabbitFoxLegalBaseDrop: 2.0,
+    rabbitFoxPrivateBaseDrop: 4.5,
+    purgeExemptLoyaltyDrop: 18,
+    purgeAllCourtLoyaltyDrop: 8,
+  },
+
   /** 危机链三：国库告罄·强制平账五毒药 */
   BANKRUPTCY_POISONS: {
     merchantLoanSilver: 120,

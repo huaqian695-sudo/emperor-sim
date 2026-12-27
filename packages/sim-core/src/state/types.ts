@@ -18,6 +18,13 @@ export type BankruptcyPoisonId =
   | 'extra_levy'
   | 'arrears_pay'
   | 'sell_palace_assets';
+export type OfficialPunishmentSeverity =
+  | 'demote'
+  | 'dismiss'
+  | 'exile'
+  | 'confiscate'
+  | 'execute'
+  | 'purge_nine_clans';
 export type BudgetLineKey =
   | 'militaryPay'
   | 'publicWorks'
@@ -115,6 +122,8 @@ export interface GameState {
     level: number;
     activeTargetIds: string[];
     pendingTrials: PendingTrial[];
+    rewardCooldownUntilTurn: Record<string, number>;
+    recentConfiscationTurns: number[];
   };
 
   knowledge: {
@@ -147,6 +156,8 @@ export interface GameState {
     activeGovernanceActionsThisYear: number;
     maxUsurpationStage: number;
     bankruptcyResolutionsTotal: number;
+    confiscationsTotal: number;
+    governorRebellionsTotal: number;
     nextIdCounter: number;
   };
 
@@ -219,6 +230,7 @@ export interface ProvinceState {
   priceShockMultiplier: Record<CommodityId, number>;
   neighborProvinceIds: string[];
   rebellionLevel: number; // 0..100
+  governorDefianceProgress?: number; // 0..100 督抚抗旨/谋反进度
   buildProgress: number; // 地方自建进度积攒
 }
 
@@ -245,7 +257,7 @@ export interface Official {
   publicStats: { admin: number; military: number; intrigue: number; prestige: number };
   hiddenStats: { loyalty: number; integrity: number }; // 严禁直接注入 Prompt
   traitTags: string[];
-  /** P0 置 null，损耗暂记财政黑洞 */
+  /** 热层官员个人家产账本（冷层储备库置 null） */
   wealth: {
     realBalance: number;
     salary: number;
@@ -276,6 +288,8 @@ export interface PendingTrial {
   id: string;
   officialId: string;
   seizedSilver: number;
+  refundIp: number;
+  previousPost: OfficialPost;
   createdTurn: number;
 }
 
@@ -545,7 +559,17 @@ export type GameCommand =
       officialId: string;
       targetPost: OfficialPost;
     }
-  | { type: 'RESOLVE_BANKRUPTCY'; poison: BankruptcyPoisonId };
+  | { type: 'RESOLVE_BANKRUPTCY'; poison: BankruptcyPoisonId }
+  | { type: 'SECRET_POLICE_REWARD'; officialId: string }
+  | { type: 'SECRET_POLICE_CONFISCATE'; officialId: string }
+  | {
+      type: 'COURT_PUNISH_OFFICIAL';
+      officialId: string;
+      severity: OfficialPunishmentSeverity;
+      exemptedIds?: string[];
+      forceIfOpposed: boolean;
+      intentToken?: IntentToken;
+    };
 
 export interface DomainEvent {
   type: string;

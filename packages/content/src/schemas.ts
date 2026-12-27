@@ -130,6 +130,14 @@ export const ScenarioGoalSeedSchema = z.object({
   description: z.string().min(1),
 });
 
+export const FactionSeedSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  leaderId: z.string().nullable(),
+  memberIds: z.array(z.string()),
+});
+export type FactionSeed = z.infer<typeof FactionSeedSchema>;
+
 export const ScenarioDefinitionSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -151,6 +159,7 @@ export const ScenarioDefinitionSchema = z.object({
     chiefId: z.string().min(1),
     secretaryIds: z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]),
   }),
+  factions: z.array(FactionSeedSchema).optional(),
   provinces: z.array(ProvinceSeedSchema).min(1),
   officials: z.array(OfficialSeedSchema).min(14),
   successors: z.array(

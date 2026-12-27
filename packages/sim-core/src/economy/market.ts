@@ -164,6 +164,20 @@ export function getMarketAlerts(state: Readonly<GameState>): MarketAlert[] {
     });
   }
 
+  const c2 = state.crises.find((c) => c.id === 'chain_governor_rebellion');
+  if (c2 && c2.stage >= 1) {
+    alerts.push({
+      id: 'governor_rebellion_alert',
+      severity: c2.stage >= 2 ? 'danger' : 'warning',
+      label:
+        c2.stage >= 3
+          ? '藩镇起兵清君侧'
+          : c2.stage === 2
+            ? '督抚截税抗旨'
+            : '边镇拥兵异动',
+    });
+  }
+
   return alerts;
 }
 

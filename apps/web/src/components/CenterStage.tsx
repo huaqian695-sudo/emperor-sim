@@ -13,10 +13,12 @@ import {
   SOCIAL_CLASSES,
   getEligibleInspectionEvents,
   getLocalPrice,
+  getPurgeCandidates,
   previewDecision,
   type GameCommand,
   type GameState,
   type IntentToken,
+  type OfficialPunishmentSeverity,
 } from '@emperor-sim/sim-core';
 import { NewYearCourt } from './NewYearCourt.js';
 import { PreviewBadge } from './PreviewBadge.js';
@@ -41,6 +43,11 @@ export function CenterStage({ state, dispatch }: Props) {
   const [propIntent, setPropIntent] = useState<IntentToken>('reason');
   const [propNote, setPropNote] = useState<string>('');
 
+  // Court formal punishment / purge nine clans state
+  const [punishTargetId, setPunishTargetId] = useState<string>('off_revenue_1');
+  const [punishSeverity, setPunishSeverity] = useState<OfficialPunishmentSeverity>('demote');
+  const [purgeExemptedIds, setPurgeExemptedIds] = useState<string[]>([]);
+
   // Private audience state
   const activeOfficials = Object.values(state.officials).filter(
     (o) => o.status === 'active' || o.status === 'in_transit'
@@ -50,6 +57,13 @@ export function CenterStage({ state, dispatch }: Props) {
   );
   const [audIntent, setAudIntent] = useState<IntentToken>('probe');
   const [audNote, setAudNote] = useState<string>('');
+
+  const effectivePunishId = activeOfficials.some((o) => o.id === punishTargetId)
+    ? punishTargetId
+    : (activeOfficials[0]?.id ?? '');
+  const effectiveAudOfficialId = activeOfficials.some((o) => o.id === audOfficialId)
+    ? audOfficialId
+    : (activeOfficials[0]?.id ?? '');
 
   const unreadMemorials = state.memorials.filter((m) => m.status === 'unread');
   const forceCourtTab = state.newYearCourt.pendingStep !== null;
@@ -433,6 +447,94 @@ export function CenterStage({ state, dispatch }: Props) {
                   </button>
                 </div>
               </div>
+
+              <div className="card">
+                <div className="card-header">
+                  <span className="card-title">朝会公议惩处 / 诛九族（勾选豁免）</span>
+                  <span className="pill">合法程序 · 防兔死狐悲</span>
+                </div>
+                <div className="grid-2">
+                  <select
+                    value={effectivePunishId}
+                    onChange={(e) => {
+                      setPunishTargetId(e.target.value);
+                      setPurgeExemptedIds([]);
+                    }}
+                  >
+                    {activeOfficials.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                        {o.factionId && state.factions[o.factionId]
+                          ? `（${state.factions[o.factionId]!.name}）`
+                          : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={punishSeverity}
+                    onChange={(e) =>
+                      setPunishSeverity(e.target.value as OfficialPunishmentSeverity)
+                    }
+                  >
+                    <option value="demote">降职申饬</option>
+                    <option value="dismiss">罢官</option>
+                    <option value="exile">流放</option>
+                    <option value="confiscate">抄家（追回 65% + 兔死狐悲）</option>
+                    <option value="execute">抄斩（追回 65% + 重惩）</option>
+                    <option value="purge_nine_clans">诛九族（高门槛 · 可勾选豁免）</option>
+                  </select>
+                </div>
+                {punishSeverity === 'purge_nine_clans' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                      勾选豁免者不杀不贬，仅掉忠诚；未勾者一律处斩并抄没 65% 家产：
+                    </div>
+                    <div className="badge-row">
+                      {getPurgeCandidates(state, effectivePunishId).map((cand) => {
+                        const checked = purgeExemptedIds.includes(cand.id);
+                        return (
+                          <label
+                            key={cand.id}
+                            className="pill"
+                            style={{ cursor: 'pointer', display: 'inline-flex', gap: 4, alignItems: 'center' }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setPurgeExemptedIds((prev) => [...prev, cand.id]);
+                                } else {
+                                  setPurgeExemptedIds((prev) => prev.filter((id) => id !== cand.id));
+                                }
+                              }}
+                            />
+                            豁免：{cand.name}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <div className="btn-group">
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      dispatch({
+                        type: 'COURT_PUNISH_OFFICIAL',
+                        officialId: effectivePunishId,
+                        severity: punishSeverity,
+                        ...(punishSeverity === 'purge_nine_clans'
+                          ? { exemptedIds: purgeExemptedIds }
+                          : {}),
+                        forceIfOpposed: true,
+                      })
+                    }
+                  >
+                    降旨惩处
+                  </button>
+                </div>
+              </div>
             </>
           )}
         </div>
@@ -447,7 +549,7 @@ export function CenterStage({ state, dispatch }: Props) {
             </div>
             <div className="grid-2">
               <select
-                value={audOfficialId}
+                value={effectiveAudOfficialId}
                 onChange={(e) => setAudOfficialId(e.target.value)}
               >
                 {activeOfficials.map((o) => (
@@ -478,7 +580,7 @@ export function CenterStage({ state, dispatch }: Props) {
                 onClick={() =>
                   dispatch({
                     type: 'PRIVATE_AUDIENCE',
-                    officialId: audOfficialId,
+                    officialId: effectiveAudOfficialId,
                     intentToken: audIntent,
                     ...(audNote.trim() ? { messageText: audNote.trim() } : {}),
                   })

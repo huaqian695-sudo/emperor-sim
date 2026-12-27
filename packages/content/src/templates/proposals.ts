@@ -89,6 +89,17 @@ const RAW_PROPOSAL_TEMPLATES: ProposalTemplate[] = [
     maxLevel: 1,
     defaultLevel: 1,
   },
+  {
+    id: 'propose_suppress_governor',
+    title: '招抚或征讨抗旨督抚',
+    description: '针对截税抗旨之省，择招抚削权或发兵征讨平定藩镇隐患。',
+    scope: 'major_state',
+    requiresTarget: 'province',
+    baseOppositionIp: 20,
+    minLevel: 1,
+    maxLevel: 2,
+    defaultLevel: 2,
+  },
 ];
 
 export const PROPOSAL_TEMPLATES: Record<string, ProposalTemplate> = Object.fromEntries(

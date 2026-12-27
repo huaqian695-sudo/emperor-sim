@@ -6,6 +6,7 @@ import {
 } from '@emperor-sim/content';
 import { CURRENT_SCHEMA_VERSION } from '@emperor-sim/shared';
 import {
+  type Faction,
   type GameState,
   type Official,
   type ProvinceState,
@@ -79,6 +80,7 @@ export function createInitialState(
       },
       neighborProvinceIds: [...p.neighborProvinceIds],
       rebellionLevel: 0,
+      governorDefianceProgress: 0,
       buildProgress: 0,
     };
   }
@@ -86,6 +88,26 @@ export function createInitialState(
   // Build unified official pool — HARD CONSTRAINT: NO `ambition` property!
   const officials: Record<string, Official> = {};
   for (const o of scenario.officials) {
+    const post =
+      o.post.kind === 'ministry'
+        ? ({ kind: 'ministry', ministry: o.post.ministry, rank: o.post.rank } as const)
+        : o.post.kind === 'governor'
+          ? ({ kind: 'governor', provinceId: o.post.provinceId } as const)
+          : ({ kind: 'none' } as const);
+    const isVice = post.kind === 'ministry' && post.rank === 'vice_minister';
+    const baseSalary = isVice ? 5 : 8;
+    const stipend = o.publicStats.prestige >= 75 ? 2 : 1;
+    const wealth =
+      o.tier === 'hot'
+        ? {
+            realBalance: Math.round(18 + (100 - o.hiddenStats.integrity) * 1.4),
+            salary: baseSalary,
+            stipend,
+            upkeep: baseSalary,
+            grayIncomeTotal: 0,
+          }
+        : null;
+
     const off: Official = {
       id: o.id,
       name: o.name,
@@ -93,23 +115,29 @@ export function createInitialState(
       ageYears: o.ageYears,
       socialClass: o.socialClass,
       status: o.status,
-      post: o.post.kind === 'ministry'
-        ? { kind: 'ministry', ministry: o.post.ministry, rank: o.post.rank }
-        : o.post.kind === 'governor'
-          ? { kind: 'governor', provinceId: o.post.provinceId }
-          : { kind: 'none' },
+      post,
       transit: null,
       factionId: o.factionId,
       tier: o.tier,
       publicStats: { ...o.publicStats },
       hiddenStats: { ...o.hiddenStats },
       traitTags: [...o.traitTags],
-      wealth: null,
+      wealth,
     };
     officials[o.id] = off;
     if (off.post.kind === 'governor' && provinces[off.post.provinceId]) {
       provinces[off.post.provinceId]!.governorId = off.id;
     }
+  }
+
+  const factions: Record<string, Faction> = {};
+  for (const f of scenario.factions ?? []) {
+    factions[f.id] = {
+      id: f.id,
+      name: f.name,
+      leaderId: f.leaderId,
+      memberIds: [...f.memberIds],
+    };
   }
 
   const startHealthCap = Math.round(computeBaseHealthCapForAge(scenario.emperorStartAge));
@@ -218,11 +246,13 @@ export function createInitialState(
       chiefTenureYears: 1,
       entrenchment: 0,
     },
-    factions: {},
+    factions,
     secretPolice: {
       level: 1,
       activeTargetIds: [],
       pendingTrials: [],
+      rewardCooldownUntilTurn: {},
+      recentConfiscationTurns: [],
     },
     knowledge: {
       intelByOfficialId: {},
@@ -261,6 +291,8 @@ export function createInitialState(
       activeGovernanceActionsThisYear: 0,
       maxUsurpationStage: 0,
       bankruptcyResolutionsTotal: 0,
+      confiscationsTotal: 0,
+      governorRebellionsTotal: 0,
       nextIdCounter: 1,
     },
     modifiers: [],

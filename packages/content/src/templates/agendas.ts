@@ -160,6 +160,32 @@ const RAW_AGENDA_TEMPLATES: AgendaTemplate[] = [
       { optionId: 'dismiss', label: '罢官致仕', numericLevel: 2 },
     ],
   },
+  {
+    id: 'review_secret_police_trial',
+    title: '议厂卫办案正当案',
+    scope: 'major_state',
+    defaultMinistry: 'justice',
+    description: '复核厂卫绕过朝会私抄封存银两之正当性；判正当则抄银入库返点，判不正当则退银复职。',
+    baseIpCostOnVeto: 34,
+    baseIpCostOnModify: 34,
+    options: [
+      { optionId: 'invalid', label: '判办案不正当·退银复职', numericLevel: 1 },
+      { optionId: 'valid', label: '判办案正当·银归国库返点', numericLevel: 2 },
+    ],
+  },
+  {
+    id: 'suppress_governor_rebellion',
+    title: '平定藩镇督抚抗旨案',
+    scope: 'major_state',
+    defaultMinistry: 'war',
+    description: '就截税抗旨乃至传檄清君侧之督抚议定招抚或发兵征讨。',
+    baseIpCostOnVeto: 24,
+    baseIpCostOnModify: 12,
+    options: [
+      { optionId: 'negotiate', label: '遣使招抚削权（50万）', numericLevel: 1 },
+      { optionId: 'expedition', label: '发兵征讨叛镇（85万+35军备）', numericLevel: 2 },
+    ],
+  },
 ];
 
 export const AGENDA_TEMPLATES: Record<string, AgendaTemplate> = Object.fromEntries(

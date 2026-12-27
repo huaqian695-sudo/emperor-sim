@@ -97,9 +97,17 @@ export function computeCabinetApproval(
     .map((id) => state.officials[id])
     .filter((o): o is Official => o !== undefined);
 
+  const hasFactions = Object.keys(state.factions).length > 0;
+  const activeAll = getActiveOfficials(state);
+
   const memberScore = (off: Official): number => {
     const classAlignment = ratios[off.socialClass]; // e.g., 0.75 for landlord
-    return 35 + classAlignment * 52 + off.publicStats.prestige * 0.22;
+    let factionBonus = 0;
+    if (hasFactions && off.factionId && activeAll.length > 0) {
+      const sameFacCount = activeAll.filter((o) => o.factionId === off.factionId).length;
+      factionBonus = (sameFacCount / activeAll.length - 0.15) * 18;
+    }
+    return 35 + classAlignment * 52 + off.publicStats.prestige * 0.22 + factionBonus;
   };
 
   let raw = 55;
@@ -275,6 +283,28 @@ export function computeCabinetDraft(
     }
   }
 
+  if (agenda.templateId === 'review_secret_police_trial') {
+    const targetId = String(agenda.params.targetId ?? '');
+    const target = state.officials[targetId];
+    const intel = target ? state.knowledge.intelByOfficialId[target.id] : undefined;
+    const { chief, secretaries } = getCabinetOfficials(state);
+    const cabFactions = new Set(
+      [chief, ...secretaries].filter((o): o is Official => o !== null).map((o) => o.factionId)
+    );
+    const sameFacAsCabinet =
+      target?.factionId !== null &&
+      target?.factionId !== undefined &&
+      cabFactions.has(target.factionId);
+    const clearlyCorrupt = (intel?.integrity ?? 100) < 55 || (target?.hiddenStats.integrity ?? 100) < 55;
+    const pickedOpt =
+      clearlyCorrupt && !sameFacAsCabinet && options.length >= 2 ? options[1]! : options[0]!;
+    return {
+      optionId: pickedOpt.optionId,
+      numericLevel: pickedOpt.numericLevel,
+      qualityTag: sameFacAsCabinet ? 'biased' : qualityTag,
+    };
+  }
+
   return {
     optionId: picked.optionId,
     numericLevel: picked.numericLevel,
@@ -395,6 +425,12 @@ export function computeResolutionIpCost(
         ? SIM_CONSTANTS.CRISIS_CHAIN_4.stage2ForceCostMult
         : 1;
 
+  if (agenda.templateId === 'review_secret_police_trial') {
+    const chosenLvl = modifiedLevel ?? (agenda.cabinetDraft.numericLevel === 1 ? 2 : 1);
+    if (chosenLvl === agenda.cabinetDraft.numericLevel) return 0;
+    return SIM_CONSTANTS.WEALTH_AND_JUSTICE.secretPoliceTrialOverrideIp;
+  }
+
   if (resolution === 'modify') {
     const levelDiff = Math.abs((modifiedLevel ?? agenda.cabinetDraft.numericLevel) - agenda.cabinetDraft.numericLevel);
     const base = tpl?.baseIpCostOnModify ?? 8;
@@ -425,6 +461,22 @@ export function computeProposalOppositionIp(
   }
   if (templateId === 'propose_anti_corruption_drive' && stats.integrity < 60) {
     extra += 10;
+  }
+
+  // 朋党护短：若目标官员或目标省督抚与内阁成员同党，强推阻力 +8
+  if (targetId) {
+    const targetOff =
+      state.officials[targetId] ??
+      (state.provinces[targetId]?.governorId
+        ? state.officials[state.provinces[targetId]!.governorId!]
+        : undefined);
+    if (targetOff?.factionId) {
+      const { chief, secretaries } = getCabinetOfficials(state);
+      const sharesFaction = [chief, ...secretaries].some(
+        (m) => m !== null && m.factionId === targetOff.factionId
+      );
+      if (sharesFaction) extra += 8;
+    }
   }
 
   const usurpStage = getUsurpationStage(state);
